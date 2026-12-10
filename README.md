@@ -17,13 +17,13 @@ Linux 轻量应用服务器（阿里云 / 腾讯云等前置入口机）自用�
 **直连 GitHub：**
 
 ```sh
-curl -fL --retry 3 --connect-timeout 10 https://raw.githubusercontent.com/KJ20051223/vps-toolkit/main/install.sh -o install-vps-toolkit.sh && sudo sh install-vps-toolkit.sh
+curl -fL --retry 3 --connect-timeout 10 https://raw.githubusercontent.com/KJ20051223/QZWZ/main/install.sh -o install-vps-toolkit.sh && sudo sh install-vps-toolkit.sh
 ```
 
 **国内机器（`gh-proxy` 加速）：**
 
 ```sh
-curl -fL --retry 3 --connect-timeout 10 https://gh-proxy.org/https://raw.githubusercontent.com/KJ20051223/vps-toolkit/main/install.sh -o install-vps-toolkit.sh && sudo sh install-vps-toolkit.sh
+curl -fL --retry 3 --connect-timeout 10 https://gh-proxy.org/https://raw.githubusercontent.com/KJ20051223/QZWZ/main/install.sh -o install-vps-toolkit.sh && sudo sh install-vps-toolkit.sh
 ```
 
 **只装工具不跑向导 / 离线安装：**

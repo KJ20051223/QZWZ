@@ -18,7 +18,7 @@ def update(ctx, args):
             verified = fetch(None, Path(folder) / 'install.sh', args.sha256, local=args.installer, kind='shell')
             return {'returncode': ctx.execute(['sh', str(verified), '--no-wizard'], timeout=600, check=True).returncode}
     opener = build_opener(ProxyHandler({}), Redirects(), HTTPSHandler(context=ssl.create_default_context()))
-    with opener.open('https://raw.githubusercontent.com/KJ20051223/vps-toolkit/main/update.json', timeout=15) as response:
+    with opener.open('https://raw.githubusercontent.com/KJ20051223/QZWZ/main/update.json', timeout=15) as response:
         descriptor = json.loads(response.read(65536))
     if args.check:
         return {'installed': __version__, 'available': descriptor['version'], 'sha256': descriptor['sha256']}
