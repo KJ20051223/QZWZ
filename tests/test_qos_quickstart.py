@@ -119,9 +119,9 @@ class QosAndQuickstartTests(unittest.TestCase):
 
     def test_wizard_three_step_default_and_custom_flows(self):
         from vps_toolkit import forwarder
-        # Flow A: upfront Y/n -> agent=y, disguise=y, default=y, pf=y
+        # Flow A: step1=y (+enter), step2=y -> default=y (+enter), step3=y (+enter)
         out = io.StringIO()
-        answers = iter(['y', 'y', 'y', 'y'])
+        answers = iter(['y', '', 'y', 'y', '', 'y', ''])
         with patch('sys.stdout', out), patch('builtins.input', side_effect=lambda _: next(answers)), \
                 patch.object(forwarder, 'repair', return_value={'applied': True, 'note': 'pf ok'}) as pf_mock:
             rc = cli.main(['wizard'], self.ctx)
@@ -133,9 +133,9 @@ class QosAndQuickstartTests(unittest.TestCase):
         self.assertEqual(cfg['traffic']['mbps'], 12.5)
         self.assertEqual(read_json(self.ctx.path('/etc/qos-guard.json'))['normal_mbps'], 150)
 
-        # Flow B: upfront Y/n -> agent=n, disguise=y, default=n (custom), pf=n -> custom inputs
+        # Flow B: step1=n (skip immediately), step2=y -> default=n -> custom inputs (+enter), step3=n (skip immediately)
         out2 = io.StringIO()
-        custom_answers = iter(['n', 'y', 'n', 'n', '1:3', '10', '60', '140', '90', '70', '110', '80', '60', '40', '180'])
+        custom_answers = iter(['n', 'y', 'n', '1:3', '10', '60', '140', '90', '70', '110', '80', '60', '40', '180', '', 'n'])
         with patch('sys.stdout', out2), patch('builtins.input', side_effect=lambda _: next(custom_answers)), \
                 patch.object(forwarder, 'repair') as pf_mock2:
             rc2 = cli.main(['wizard'], self.ctx)

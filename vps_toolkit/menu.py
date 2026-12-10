@@ -351,45 +351,37 @@ def run_init_wizard(ctx):
     from . import agent_batch, forwarder
     from .presentation import render
 
-    print('【一键初始化 · 先勾选要执行的模块（直接回车默认 Y）】\n')
-    do_agent = ask('1) 检测并清理云厂商监控 / Agent？Y/n', 'Y').lower() != 'n'
-    do_disguise = ask('2) 配置流量伪装（微信官方安装包）+ 防限速规则？Y/n', 'Y').lower() != 'n'
-    use_default = True
-    if do_disguise:
-        print('   默认前置机参数：微信 6 源 · 比例 1:2.5 · 限速 12.5M · 日兜底 90G')
-        print('   防限速规则    ：CAKE 150/100/80 + 晚高峰 120/85/65 + 重传自保 8% + UDP 45M + 单IP 200并发')
-        use_default = ask('   直接使用以上默认推荐参数？（输 n 逐项自定义）Y/n', 'Y').lower() != 'n'
-    do_pf = ask('3) 运行安装 Realm 转发脚本（xwPF）？Y/n', 'Y').lower() != 'n'
+    done = []
 
-    if not any((do_agent, do_disguise, do_pf)):
-        print('\n未勾选任何模块，已退出向导。')
-        return
-
-    print('\n' + '─' * 50)
-    print('已选流程：{}  {}  {}'.format(
-        '✓ 监控清理' if do_agent else '× 监控清理',
-        ('✓ 流量伪装+防限速({})'.format('默认' if use_default else '自定义')) if do_disguise else '× 流量伪装+防限速',
-        '✓ 安装 Realm 转发脚本' if do_pf else '× 安装 Realm 转发脚本',
-    ))
-    print('─' * 50)
-
-    if do_agent:
-        print('\n━━━ [1/3] 云厂商监控与 Agent 检测清理 ━━━')
+    # ── 步骤 1/3：监控检测与清理 ──
+    screen('一键初始化 · 步骤 1/3（监控检测与清理）')
+    if ask('是否检测并清理云厂商监控 / Agent？Y/n', 'Y').lower() != 'n':
         render(agent.audit(ctx))
         plan = agent_batch.plan(ctx, scope='all')
         detected = [e['id'] for e in plan['entries'] if e['status'] not in ('not_detected', 'excluded')]
         if detected:
-            if ask('检测到云监控/Agent，是否一键卸载全部（含 cloud-init）？Y/n', 'Y').lower() != 'n':
+            if ask('\n检测到云监控/Agent，是否一键卸载全部（含 cloud-init）？Y/n', 'Y').lower() != 'n':
                 remove_all(ctx, 'all')
             elif ask('改为仅卸载监控类 Agent？y/N', 'N').lower() == 'y':
                 remove_all(ctx, 'monitoring')
         else:
-            print('未检测到云厂商监控组件，继续下一步。')
+            print('\n未检测到云厂商监控组件。')
+        done.append('✓ 监控检测清理')
+        ask('\n步骤 1 完成，按回车清屏进入下一步', '')
+    else:
+        done.append('× 监控检测清理（已跳过）')
 
-    if do_disguise:
-        print('\n━━━ [2/3] 流量伪装（微信安装包）+ 防限速规则 ━━━')
-        if use_default:
+    # ── 步骤 2/3：流量伪装 + 防限速规则 ──
+    screen('一键初始化 · 步骤 2/3（流量伪装与防限速）')
+    if ask('是否配置流量伪装（微信官方安装包）+ 防限速规则？Y/n', 'Y').lower() != 'n':
+        print('\n当前前置机推荐默认参数：')
+        print('  • 微信官方安装包 6 源（腾讯大陆 CDN，流式丢弃不占硬盘）')
+        print('  • 比例 1:2.5 · 限速 12.5 Mbps · 日兜底 90 GB · 北京时间 24h 作息曲线')
+        print('  • CAKE 150/100/80 + 晚高峰(19:30-23:30) 120/85/65 + 重传自保 8%')
+        print('  • UDP 45 Mbps 防突发 + 单源 IP 200 并发 + BBR/ECN（零 Web/TLS 监听）\n')
+        if ask('直接使用以上默认参数？（输 n 逐项自定义）Y/n', 'Y').lower() != 'n':
             run(ctx, ['quickstart', '--replace-legacy'])
+            done.append('✓ 流量伪装+防限速（默认参数）')
         else:
             run(ctx, [
                 'quickstart', '--replace-legacy',
@@ -405,13 +397,25 @@ def run_init_wizard(ctx):
                 '--udp-limit-mbps', ask('UDP 独立防突发上限 Mbps', '45'),
                 '--conn-limit', ask('单源 IP 并发 TCP 上限', '200'),
             ])
+            done.append('✓ 流量伪装+防限速（自定义参数）')
+        ask('\n步骤 2 完成，按回车清屏进入下一步', '')
+    else:
+        done.append('× 流量伪装+防限速（已跳过）')
 
-    if do_pf:
-        print('\n━━━ [3/3] 安装 Realm 转发脚本（xwPF） ━━━')
+    # ── 步骤 3/3：安装 Realm 转发脚本 ──
+    screen('一键初始化 · 步骤 3/3（安装 Realm 转发脚本）')
+    if ask('是否运行安装 Realm 转发脚本（xwPF）？Y/n', 'Y').lower() != 'n':
         ctx.require_root()
         render(forwarder.repair(ctx, interactive=sys.stdin.isatty() and sys.stdout.isatty()))
+        done.append('✓ 安装 Realm 转发脚本')
+        ask('\n步骤 3 完成，按回车查看总结', '')
+    else:
+        done.append('× 安装 Realm 转发脚本（已跳过）')
 
-    print('\n✓ 所选初始化流程已全部完成！日常输入 sudo wz 可打开精简菜单，输入 pf 打开 Realm 转发面板。')
+    screen('一键初始化 · 全部完成')
+    for line in done:
+        print('  ' + line)
+    print('\n日常输入 sudo wz 可打开精简菜单，输入 pf 可打开 Realm 转发面板。')
 
 
 def menu(ctx):
