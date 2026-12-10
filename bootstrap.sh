@@ -31,15 +31,15 @@ select_python() {
 if [ "$offline" = 0 ]; then
     export DEBIAN_FRONTEND=noninteractive
     case "${ID:-} ${ID_LIKE:-}" in
-        *alpine*) apk add --no-cache python3 ca-certificates tzdata bash util-linux shadow iproute2 ;;
-        *debian*|*ubuntu*) apt-get update; apt-get install -y --no-install-recommends python3 ca-certificates tzdata bash util-linux passwd iproute2 ;;
-        *opensuse*|*suse*) zypper --non-interactive install python3 ca-certificates timezone bash util-linux shadow iproute2 ;;
-        *arch*) pacman -S --needed --noconfirm python ca-certificates tzdata bash util-linux shadow iproute2 ;;
+        *alpine*) apk add --no-cache python3 ca-certificates tzdata bash util-linux shadow iproute2 nftables ;;
+        *debian*|*ubuntu*) apt-get update; apt-get install -y --no-install-recommends python3 ca-certificates tzdata bash util-linux passwd iproute2 nftables ;;
+        *opensuse*|*suse*) zypper --non-interactive install python3 ca-certificates timezone bash util-linux shadow iproute2 nftables ;;
+        *arch*) pacman -S --needed --noconfirm python ca-certificates tzdata bash util-linux shadow iproute2 nftables ;;
         *)
             if command -v dnf >/dev/null 2>&1; then manager=dnf
             elif command -v yum >/dev/null 2>&1; then manager=yum
             else echo '未识别包管理器，可先安装 Python 3.8+ 后使用 --offline' >&2; exit 1; fi
-            "$manager" install -y ca-certificates tzdata bash util-linux shadow-utils iproute
+            "$manager" install -y ca-certificates tzdata bash util-linux shadow-utils iproute nftables
             if ! select_python; then
                 for package in python3.12 python3.11 python39 python3; do
                     if "$manager" install -y "$package" && select_python; then break; fi

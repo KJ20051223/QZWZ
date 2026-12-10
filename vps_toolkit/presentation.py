@@ -322,6 +322,71 @@ def render_batch(value):
         row('总体结果', '已完成本次可确认的卸载' if value['returncode'] == 0 else '部分项目未完成，请查看上方原因')
 
 
+def render_qos(value):
+    if value.get('qos_action') == 'disable':
+        row('操作', '已停用防限速套件')
+        if value.get('services'):
+            section('服务状态')
+            tree(value['services'])
+        row('说明', value.get('note', ''))
+        return
+    if value.get('qos_action') == 'apply':
+        row('模式', '仅预览（未写入）' if value.get('dry_run') else '已部署并生效')
+        cfg = value.get('settings', {})
+        section('防限速策略参数')
+        row('非高峰三档 (CAKE)', '{} / {} / {} Mbps（rtt {}ms）'.format(
+            cfg.get('normal_mbps'), cfg.get('step1_mbps'), cfg.get('step2_mbps'), cfg.get('cake_rtt_ms')))
+        row('晚高峰自动收紧', '开启（{}–{} 北京时间：{} / {} / {} Mbps）'.format(
+            cfg.get('peak_start'), cfg.get('peak_end'),
+            cfg.get('peak_normal_mbps'), cfg.get('peak_step1_mbps'), cfg.get('peak_step2_mbps'))
+            if cfg.get('peak_enabled') else '关闭')
+        row('TCP 重传异常自保', '开启（30s ≥ {}% 持续 {}s 自动降档）'.format(
+            cfg.get('retrans_trigger_pct'), cfg.get('retrans_trigger_hold_sec'))
+            if cfg.get('retrans_enabled') else '关闭')
+        row('UDP 防突发 / 单IP并发', '{} Mbps / {} 并发（SYN {}/s）'.format(
+            cfg.get('udp_limit_mbps'), cfg.get('conn_limit'), cfg.get('syn_rate')))
+        if value.get('services'):
+            section('服务状态')
+            tree(value['services'])
+        if value.get('realm_tuning'):
+            section('Realm 进程热调优')
+            tree(value['realm_tuning'])
+        row('说明', value.get('note', ''))
+        return
+    cfg = value.get('settings', {})
+    section('防限速配置')
+    row('非高峰三档', '{} / {} / {} Mbps'.format(cfg.get('normal_mbps'), cfg.get('step1_mbps'), cfg.get('step2_mbps')))
+    row('晚高峰三档', '{} / {} / {} Mbps（{}–{} 北京时间）'.format(
+        cfg.get('peak_normal_mbps'), cfg.get('peak_step1_mbps'), cfg.get('peak_step2_mbps'),
+        cfg.get('peak_start'), cfg.get('peak_end')) if cfg.get('peak_enabled') else '关闭')
+    row('UDP 限流 / 单IP并发', '{} Mbps / {} 并发'.format(cfg.get('udp_limit_mbps'), cfg.get('conn_limit')))
+    row('80/443 等 Web/TLS 监听', '无（合规安全）' if value.get('web_tls_clean') else '发现监听，请核查！')
+    if value.get('services'):
+        section('相关服务状态')
+        tree(value['services'])
+    if value.get('live_guard'):
+        section('qos-guard 实时状态')
+        tree(value['live_guard'])
+    if value.get('qdisc'):
+        section('当前网卡队列 ({})'.format(value.get('iface') or 'unknown'), value['qdisc'])
+    row('说明', value.get('note', ''))
+
+
+def render_quickstart(value):
+    row('状态', '仅预览（未写入）' if value.get('dry_run') else '一键配置已生效')
+    if value.get('scheduler'):
+        row('补流调度', value['scheduler'])
+    if value.get('traffic'):
+        section('微信安装包限速补流设置')
+        traffic_settings(value['traffic'])
+    if isinstance(value.get('qos'), dict) and not value['qos'].get('skipped'):
+        section('防限速套件')
+        render_qos(value['qos'])
+    if value.get('backup'):
+        row('自动备份', value['backup'].get('archive'))
+    row('说明', value.get('note', ''))
+
+
 def render(value, args=None):
     if value is None:
         return
@@ -331,6 +396,10 @@ def render(value, args=None):
     module = getattr(args, 'module', None)
     if value.get('progress_view'):
         render_progress(value)
+    elif value.get('quickstart_view'):
+        render_quickstart(value)
+    elif value.get('qos_view') or value.get('qos_action'):
+        render_qos(value)
     elif value.get('batch_plan') or value.get('batch_result'):
         render_batch(value)
     elif 'platform' in value and 'cloud' in value:

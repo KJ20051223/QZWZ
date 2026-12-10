@@ -8,7 +8,7 @@ import tarfile
 from .core import Error, atomic, confirm, read_json, configuration
 
 
-PREFIXES = ('etc/vps-toolkit/', 'etc/traffic-scheduler/', 'etc/realm/', 'var/lib/traffic-scheduler/')
+PREFIXES = ('etc/vps-toolkit/', 'etc/traffic-scheduler/', 'etc/realm/', 'etc/nftables.d/', 'var/lib/traffic-scheduler/')
 
 
 def create(ctx, output=None):

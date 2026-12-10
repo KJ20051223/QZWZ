@@ -15,7 +15,7 @@ outputs = source.parent.parent / 'outputs'
 repo = outputs / 'vps-toolkit'
 repo.mkdir(parents=True, exist_ok=True)
 for path in source.rglob('*'):
-    if path.is_file() and '__pycache__' not in path.parts and path.suffix != '.pyc':
+    if path.is_file() and '__pycache__' not in path.parts and '.git' not in path.parts and path.suffix != '.pyc':
         target = repo / path.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         text = path.read_text(encoding='utf-8')
@@ -63,7 +63,7 @@ for path in (repo / 'install.sh', outputs / ('install-vps-toolkit-' + __version_
     path.write_text(installer, encoding='utf-8', newline='\n')
 with zipfile.ZipFile(outputs / ('vps-toolkit-' + __version__ + '.zip'), 'w', zipfile.ZIP_DEFLATED) as archive:
     for path in repo.rglob('*'):
-        if path.is_file() and '__pycache__' not in path.parts:
+        if path.is_file() and '__pycache__' not in path.parts and '.git' not in path.parts:
             archive.write(path, 'vps-toolkit/' + path.relative_to(repo).as_posix())
 print('Built', repo)
 print('Installer SHA256', hashlib.sha256(installer.encode()).hexdigest())

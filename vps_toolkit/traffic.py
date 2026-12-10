@@ -12,6 +12,15 @@ from compat import traffic_scheduler as engine
 from .core import Context, Error, configuration, read_json, write_json
 from . import ratio, progress, __version__
 
+WECHAT_CN_URLS = [entry['url'] for entry in engine.BUILTINS['download']['cn']]
+PRESET_URLS = {'wechat': WECHAT_CN_URLS}
+
+
+def preset_urls(name='wechat'):
+    if name not in PRESET_URLS:
+        raise Error('不支持的下载源预设: ' + str(name))
+    return list(PRESET_URLS[name])
+
 
 def moment(timezone='system', timestamp=None):
     timestamp = time.time() if timestamp is None else timestamp
@@ -57,8 +66,8 @@ def validate(item):
         item.setdefault(name, default)
         if type(item[name]) is not int or not 1 <= item[name] <= 20:
             raise Error(name + ' 须为 1–20 的整数')
-    if not 1 <= item['batch_seconds'] <= 30:
-        raise Error('每批目标下载时间须在 1–30 秒之间')
+    if not 1 <= item['batch_seconds'] <= 60:
+        raise Error('每批目标下载时间须在 1–60 秒之间')
     if not 0 <= item['cooldown_min_seconds'] <= item['cooldown_max_seconds'] <= 600:
         raise Error('随机间隔须满足 0 ≤ 最小秒数 ≤ 最大秒数 ≤ 600')
     if not 0.2 <= item['rate_jitter_min_ratio'] <= 1.0:

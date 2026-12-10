@@ -615,7 +615,7 @@ class Tests(unittest.TestCase):
         self.assertGreater(len(set(orders)), 1)
         self.assertEqual(t.targets(self.config, 'download'), original)
         self.assertEqual(len(original), 6)
-        self.assertEqual(len({t.parse_url(item['url']).hostname for item in original}), 6)
+        self.assertEqual(len({item['url'] for item in original}), 6)
 
     def test_transient_failure_retries_after_delay_and_then_succeeds(self):
         self.config['directions']['download'].update(daily_bytes=17, targets=[self.target('/flaky')])

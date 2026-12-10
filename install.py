@@ -65,6 +65,9 @@ def install(ctx, python=sys.executable, no_wizard=False):
             if name != '/var/log/vps-toolkit':
                 os.chown(str(folder), account.pw_uid, account.pw_gid)
                 os.chmod(str(folder), 0o700)
+                for sub in folder.rglob('*'):
+                    if not sub.is_symlink():
+                        os.chown(str(sub), account.pw_uid, account.pw_gid)
         ctx.state.mkdir(parents=True, exist_ok=True)
         os.chown(str(ctx.state), 0, account.pw_gid)
         os.chmod(str(ctx.state), 0o750)

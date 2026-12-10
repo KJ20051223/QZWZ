@@ -1,4 +1,4 @@
-"""Numbered terminal pages. A result stays visible until the user enters 0."""
+"""Streamlined numbered terminal UI for VPS Toolkit."""
 import sys
 from . import __version__, agent
 from .core import Error, configuration
@@ -20,9 +20,9 @@ def clear_screen():
 
 def screen(title):
     clear_screen()
-    print('═' * 48)
+    print('═' * 50)
     print('  VPS Toolkit {}  /  {}'.format(__version__, title))
-    print('═' * 48)
+    print('═' * 50)
     print()
 
 
@@ -55,7 +55,7 @@ def choose(title, choices, exit_label='返回上一级', aliases=None):
 
 
 def wait_back():
-    print('\n' + '─' * 48)
+    print('\n' + '─' * 50)
     while True:
         if ask('输入 0 返回上一级') == '0':
             return
@@ -94,16 +94,46 @@ def submenu(ctx, title, entries):
         action_page(ctx, label, action)
 
 
-def agent_remove(ctx):
+def remove_all(ctx, scope='all'):
+    from . import agent_batch
+    from .presentation import render
+    initial = agent_batch.plan(ctx, scope=scope)
+    detected = {item['id'] for item in initial['entries'] if item['status'] not in ('not_detected', 'excluded')}
+    if not detected:
+        print('未检测到可卸载的云厂商监控或 Agent 组件。')
+        return
+    independent = False
+    authorized = False
+    if detected & {'cloud-init', 'aliyun-assist', 'tat'}:
+        print('提示：卸载云助手会影响云控制台网页免密登录；cloud-init 含初始化配置。')
+        independent = ask('已通过独立 SSH 登录且网络已持久化？y/N', 'N').lower() == 'y'
+    if detected & {'aegis', 'yunjing'}:
+        print('提示：安全客户端（安骑士/云镜）需先在云控制台关闭自保护或完成卸载授权。')
+        authorized = ask('已完成控制台卸载授权？y/N', 'N').lower() == 'y'
+    approved = agent_batch.plan(ctx, scope=scope, console_authorized=authorized, network_independent=independent)
+    screen('批量卸载 · 执行清单')
+    render(approved)
+    if not any(item['status'] == 'ready' for item in approved['entries']):
+        print('\n暂无可直接执行的项目，请按上方提示满足前置条件后重试。')
+        return
+    answer = ask('确认执行请输入 remove-all（其他输入取消）')
+    if answer != 'remove-all':
+        print('已取消，未执行卸载。')
+        return
+    print('\n正在执行官方卸载，请稍候……\n')
+    render(agent_batch.execute(ctx, approved, confirmation=answer))
+
+
+def agent_remove_single(ctx):
     components = list(agent.CATALOG)
-    choice = choose('选择要管理的 Agent', [(str(i + 1), AGENTS.get(name, name)) for i, name in enumerate(components)])
+    choice = choose('单项官方卸载', [(str(i + 1), AGENTS.get(name, name)) for i, name in enumerate(components)])
     if choice is None:
         raise Back()
     component = components[int(choice) - 1]
     screen(AGENTS.get(component, component) + ' · 官方卸载计划')
     if run(ctx, ['agent', 'remove', component, '--dry-run']):
         return
-    if ask('已核实上述官方计划，进入卸载确认？y/N', 'N').lower() != 'y':
+    if ask('核实后继续卸载？y/N', 'N').lower() != 'y':
         print('已取消。')
         return
     command = ['agent', 'remove', component]
@@ -113,64 +143,26 @@ def agent_remove(ctx):
             return
         command.append('--confirm-network-independent')
     else:
-        script = ask('官方卸载程序路径（留空使用已检测路径）')
+        script = ask('官方卸载脚本路径（留空使用已检测路径）')
         if script:
             command += ['--official-script', script]
-        command += ['--sha256', ask('从可信官方发布物核实的程序 SHA256')]
+        command += ['--sha256', ask('官方脚本 SHA256')]
         if agent.CATALOG[component].get('protected'):
-            if ask('已按官方流程完成控制台卸载授权？y/N', 'N').lower() != 'y':
+            if ask('已在控制台完成卸载授权？y/N', 'N').lower() != 'y':
                 print('已取消。')
                 return
             command.append('--console-authorized')
     run(ctx, command)
 
 
-def remove_all(ctx, scope='all'):
-    from . import agent_batch
-    from .presentation import render
-    initial = agent_batch.plan(ctx, scope=scope)
-    detected = {item['id'] for item in initial['entries'] if item['status'] not in ('not_detected', 'excluded')}
-    independent = False
-    authorized = False
-    if detected & {'cloud-init', 'aliyun-assist', 'tat'}:
-        print('云助手卸载可能中断控制台免密会话；cloud-init 负责部分初始化和网络配置。')
-        independent = ask('已通过独立 SSH/VNC 登录，并核实网络和 SSH 配置已持久化？y/N', 'N').lower() == 'y'
-    if detected & {'aegis', 'yunjing'}:
-        print('安全客户端需按官方流程完成自保护/卸载授权，官方程序可能要求验证码。')
-        authorized = ask('已为本次检测到的安全客户端完成控制台卸载授权？y/N', 'N').lower() == 'y'
-    approved = agent_batch.plan(ctx, scope=scope, console_authorized=authorized, network_independent=independent)
-    screen('批量卸载 · 本次执行清单')
-    render(approved)
-    if not any(item['status'] == 'ready' for item in approved['entries']):
-        print('\n暂无可直接执行的项目，请按每项原因处理后重试。')
-        return
-    answer = ask('确认按上方清单执行，请输入 remove-all（其他输入取消）')
-    if answer != 'remove-all':
-        print('已取消，未执行卸载。')
-        return
-    print('\n开始逐项卸载，完成后显示每项结果……\n')
-    render(agent_batch.execute(ctx, approved, confirmation=answer))
-
-
-def agent_audit(ctx):
-    while True:
-        screen('Agent 检测与批量卸载')
-        if run(ctx, ['agent', 'audit']):
-            return
-        print('\n  1. 一键卸载全部已检测 Agent（含 cloud-init）\n  2. 仅卸载监控 Agent\n  0. 返回上一级')
-        choice = ask('请选择数字')
-        if choice == '0':
-            return False
-        if choice in ('1', '2'):
-            action_page(ctx, '批量卸载 Agent', lambda: remove_all(ctx, 'all' if choice == '1' else 'monitoring'))
-
-
 def agent_menu(ctx):
-    submenu(ctx, 'Agent 卸载管理', [
-        ('1', '一键卸载全部已检测 Agent（含 cloud-init）', lambda: remove_all(ctx)),
-        ('2', '仅卸载监控 Agent', lambda: remove_all(ctx, 'monitoring')),
-        ('3', '单项官方卸载', lambda: agent_remove(ctx)),
-        ('4', '查看上次批量卸载报告', lambda: run(ctx, ['agent', 'removal-report']))])
+    submenu(ctx, '云厂商监控清理', [
+        ('1', '检测云监控 / Agent 现状', lambda: run(ctx, ['agent', 'audit'])),
+        ('2', '一键卸载全部已检测 Agent（含 cloud-init）', lambda: remove_all(ctx, 'all')),
+        ('3', '仅卸载监控类 Agent', lambda: remove_all(ctx, 'monitoring')),
+        ('4', '单项官方卸载', lambda: agent_remove_single(ctx)),
+        ('5', '查看上次批量卸载报告', lambda: run(ctx, ['agent', 'removal-report'])),
+    ])
 
 
 def edit_rule(ctx, operation):
@@ -180,205 +172,30 @@ def edit_rule(ctx, operation):
     if operation in ('edit', 'delete'):
         command.append(ask('规则序号（从 0 开始）'))
     if operation in ('add', 'edit'):
-        for flag, label in (('listen', '监听 IP:端口'), ('remote', '目标地址:端口')):
+        for flag, label in (('listen', '监听地址 IP:端口'), ('remote', '目标地址 IP:端口')):
             value = ask(label + ('（留空保留）' if operation == 'edit' else ''))
             if value or operation == 'add':
                 command += ['--' + flag, value]
-        protocol = ask('协议：1 TCP / 2 UDP / 3 TCP+UDP', '3')
-        if protocol not in ('1', '2', '3'):
+        proto = ask('协议：1 TCP / 2 UDP / 3 TCP+UDP', '3')
+        if proto not in ('1', '2', '3'):
             raise Error('协议请选择 1、2 或 3')
-        command += ['--protocol', {'1': 'tcp', '2': 'udp', '3': 'both'}[protocol]]
-    if ask('保存后重启 Realm 应用规则？y/N', 'N').lower() == 'y':
+        command += ['--protocol', {'1': 'tcp', '2': 'udp', '3': 'both'}[proto]]
+    if ask('保存后立即重启 Realm 生效？y/N', 'N').lower() == 'y':
         command.append('--apply')
     run(ctx, command)
 
 
-def rule_menu(ctx):
-    submenu(ctx, 'Realm 转发规则', [
-        ('1', '查看规则', lambda: run(ctx, ['pf', 'rule', 'list'])),
-        ('2', '添加规则', lambda: edit_rule(ctx, 'add')),
-        ('3', '修改规则', lambda: edit_rule(ctx, 'edit')),
-        ('4', '删除规则', lambda: edit_rule(ctx, 'delete'))])
-
-
-def service_menu(ctx):
-    entries = [('1', '查看服务状态', 'status'), ('2', '启动服务', 'start'), ('3', '停止服务', 'stop'),
-               ('4', '重启服务', 'restart'), ('5', '开启开机启动', 'enable'),
-               ('6', '关闭开机启动', 'disable'), ('7', '查看服务日志', 'logs')]
-    submenu(ctx, 'Realm 服务管理', [(key, label, lambda operation=operation: run(ctx, ['pf', 'service', operation]))
-                                  for key, label, operation in entries])
-
-
-def download(ctx):
-    item = configuration(ctx)['traffic']
-    urls = item['authorized_urls']
-    print('手动下载计入日/月预算，临时内容自动清理。\n')
-    if urls:
-        print('当前默认资源：' + clean(urls[0]))
-    url = ask('下载 URL（留空使用当前默认资源）')
-    if url and run(ctx, ['traffic', 'authorize', url]):
-        return
-    if not url and not urls:
-        raise Error('尚无授权资源，请填写可下载的文件 URL')
-    command = ['traffic', 'download', '--mb', ask('本次下载 MB', '10')]
-    if url:
-        command += ['--url', url]
-    if item.get('strategy') == 'ratio':
-        if ask('即使比例已满足也执行此次手动实测？y/N', 'N').lower() == 'y':
-            command.append('--ignore-ratio')
-    print('\n正在执行下载，请等待结果……\n')
-    run(ctx, command)
-
-
-def configure_quota(ctx):
-    item = configuration(ctx)['traffic']
-    print('仅修改补下载的预算上限与限速，保留当前模式：' + ('累计比例补下行' if item['strategy'] == 'ratio' else '固定额度') + '。\n')
-    command = ['traffic', 'configure']
-    for flag, label, default in [('daily-gb', '每日补下载上限 GB', item['daily_bytes'] / 1e9),
-                                 ('monthly-gb', '每月补下载上限 GB', item['monthly_bytes'] / 1e9),
-                                 ('mbps', '速度上限 Mbps', item['mbps'])]:
-        command += ['--' + flag, ask(label, default)]
-    run(ctx, command)
-
-
-def configure_strategy(ctx):
-    choice = choose('切换下载模式', [('1', '固定额度：按预算随机分块下载'), ('2', '累计比例：仅补上行:下行缺口')])
-    if choice is None:
-        raise Back()
-    if choice == '2':
-        configure_ratio(ctx)
-    else:
-        run(ctx, ['traffic', 'configure', '--strategy', 'quota'])
-
-
-def configure_ratio(ctx):
-    from . import ratio, traffic
-    item = configuration(ctx)['traffic']
-    while True:
-        supplied = ask('目标比例：上行:下行（0 返回）', item.get('ratio', '1:2'))
-        if supplied == '0':
-            raise Back()
-        try:
-            normalized = ratio.normalize(supplied)
-            break
-        except Error as exc:
-            print('输入有误：' + clean(exc) + '；可直接回车采用默认值，或输入 0 返回。')
-    command = ['traffic', 'configure', '--strategy', 'ratio', '--ratio',
-               normalized,
-               '--ratio-interface', ask('计量出口网卡', item.get('ratio_interface', 'auto')),
-               '--mbps', ask('补下载限速 Mbps', item['mbps'])]
-    schedule = ask('调度：1 按分钟跟随 / 2 全天随机分散', '1' if item.get('ratio_schedule', 'follow') == 'follow' else '2')
-    if schedule not in ('1', '2'):
-        raise Error('调度请选择 1 或 2')
-    command += ['--ratio-schedule', 'follow' if schedule == '1' else 'random']
-    if run(ctx, command):
-        return
-    readiness = traffic.initialize_meter(ctx)
-    if readiness['status'] == 'unavailable' and readiness.get('manual_interface'):
-        print('\n无法自动读取整机流量：' + clean(readiness['note']))
-        interface = ask('请手动指定出口网卡（如 eth0；0 返回）', '0')
-        if interface == '0':
-            raise Back()
-        run(ctx, ['traffic', 'configure', '--ratio-interface', interface])
-
-
-def configure_time(ctx):
-    item = configuration(ctx)['traffic']
-    command = ['traffic', 'configure', '--window', ask('允许时段 HH:MM-HH:MM', '-'.join(item['window']))]
-    times = ask('固定时刻，逗号分隔；输入 - 清除', ','.join(item['times']) or '-')
-    command += ['--times', '' if times == '-' else times]
-    weight = ask('小时权重：1 保留 / 2 估算作息 / 3 均匀', '1')
-    if weight not in ('1', '2', '3'):
-        raise Error('权重请选择 1、2 或 3')
-    if weight != '1':
-        command += ['--hourly-weights', 'estimated' if weight == '2' else 'uniform']
-    run(ctx, command)
-
-
-def configure_download(ctx):
-    item = configuration(ctx)['traffic']
-    print('所有连接共用总限速；≤10 Mbps 建议 1–2 连接以降低源站单 IP 限速风险。\n')
-    mode = ask('方式：1 文件分段 / 2 仅下行测速', '2' if item.get('download_mode') == 'speedtest' else '1')
-    if mode not in ('1', '2'):
-        raise Error('方式请选择 1 或 2')
-    run(ctx, ['traffic', 'configure', '--download-mode', 'file' if mode == '1' else 'speedtest',
-              '--max-concurrency', ask('最大连接数（1–32，≤10 Mbps 建议 1–2）', item['max_concurrency']),
-              '--mbps', ask('所有连接合计限速 Mbps（运行中修改生效）', item['mbps'])])
-
-
-def configure_batches(ctx):
-    item = configuration(ctx)['traffic']
-    print('按总限速计算多连接分块；每批完成后随机等待，再继续下载。\n')
-    run(ctx, ['traffic', 'configure', '--batch-seconds', ask('每批目标下载秒数（1–30）', item.get('batch_seconds', 8)),
-              '--cooldown-min-seconds', ask('随机等待最少秒数', item.get('cooldown_min_seconds', 5)),
-              '--cooldown-max-seconds', ask('随机等待最多秒数', item.get('cooldown_max_seconds', 10))])
-
-
-def configure_lightweight(ctx):
-    item = configuration(ctx)['traffic']
-    print('适配轻量服务器共享带宽与抗限速策略；修改不影响已有流量统计。\n')
-    jitter = ask('开启每批速率随机抖动（0.6x–1.0x）？y/N', 'y' if item.get('rate_jitter', True) else 'n').lower()
-    adaptive = ask('≤10 Mbps 自动收紧并发（1–2 连接）？y/N', 'y' if item.get('adaptive_concurrency', True) else 'n').lower()
-    backoff = ask('开启疑似限速/拥塞自动长退避？y/N', 'y' if item.get('congestion_backoff_enabled', True) else 'n').lower()
-    command = ['traffic', 'configure',
-               '--rate-jitter' if jitter == 'y' else '--no-rate-jitter',
-               '--adaptive-concurrency' if adaptive == 'y' else '--no-adaptive-concurrency',
-               '--congestion-backoff' if backoff == 'y' else '--no-congestion-backoff',
-               '--congestion-cooldown-min-seconds', ask('拥塞长退避最少秒数（默认 900）', item.get('congestion_cooldown_min_seconds', 900)),
-               '--congestion-cooldown-max-seconds', ask('拥塞长退避最多秒数（默认 1800）', item.get('congestion_cooldown_max_seconds', 1800))]
-    run(ctx, command)
-
-
-def ratio_seed(ctx):
-    print('输入此刻整机的累计总量，含已有历史；不是要增加的差值。\n不会清零本工具日/月已用额度。\n')
-    run(ctx, ['traffic', 'ratio-seed', '--upload-gb', ask('累计上行 GB'), '--download-gb', ask('累计下行 GB')])
-
-
-def enable_traffic(ctx):
-    command = ['traffic', 'enable']
-    if ask('同时替换仍启用的旧 traffic-scheduler 入口？y/N', 'N').lower() == 'y':
-        command.append('--replace-legacy')
-    run(ctx, command)
-
-
-def resource(ctx, remove=False):
-    for index, url in enumerate(configuration(ctx)['traffic']['authorized_urls'], 1):
-        print('  {}. {}'.format(index, clean(url)))
-    command = ['traffic', 'authorize', ask('要移除的完整 URL' if remove else '已获授权的下载 URL')]
-    if remove:
-        command.append('--remove')
-    run(ctx, command)
-
-
-def traffic_menu(ctx):
-    entries = [('1', '查看设置、用量与比例缺口', lambda: run(ctx, ['traffic', 'status'])),
-               ('2', '启用自动任务', lambda: enable_traffic(ctx)),
-               ('3', '暂停下载', lambda: run(ctx, ['traffic', 'pause'])),
-               ('4', '解除暂停', lambda: run(ctx, ['traffic', 'resume'])),
-               ('5', '停止当前下载', lambda: run(ctx, ['traffic', 'stop'])),
-               ('6', '关闭自动任务', lambda: run(ctx, ['traffic', 'disable'])),
-               ('7', '下载额度与限速（保留当前模式）', lambda: configure_quota(ctx)),
-               ('8', '累计上下行比例设置', lambda: configure_ratio(ctx)),
-               ('9', '补录 / 校准整机历史累计流量', lambda: ratio_seed(ctx)),
-               ('10', '时间窗口与随机权重', lambda: configure_time(ctx)),
-               ('11', '恢复指定下载任务', lambda: run(ctx, ['traffic', 'resume', '--job', ask('完整任务编号')])),
-               ('12', '添加授权下载资源', lambda: resource(ctx)),
-               ('13', '移除授权下载资源', lambda: resource(ctx, True)),
-               ('14', '实时下载进度（每秒刷新）', lambda: watch_progress(ctx)),
-               ('15', '切换下载模式（固定额度 / 累计比例）', lambda: configure_strategy(ctx)),
-               ('16', '多连接 / 仅下行测速 / 实时限速', lambda: configure_download(ctx)),
-               ('17', '每批下载大小 / 任务随机间隔', lambda: configure_batches(ctx)),
-               ('18', '防限速 / 速率抖动 / 拥塞长退避', lambda: configure_lightweight(ctx))]
-    submenu(ctx, '下载任务调度', entries)
-
-
-def update(ctx):
-    if run(ctx, ['update', '--check']):
-        return
-    if ask('下载、校验并更新管理工具？y/N', 'N').lower() == 'y':
-        run(ctx, ['update'])
-    else:
-        print('未执行更新。')
+def pf_menu(ctx):
+    submenu(ctx, 'Realm 端口转发', [
+        ('1', '安装 / 修复 Realm 转发脚本（xwPF）', lambda: run(ctx, ['pf', 'repair'])),
+        ('2', '查看转发规则', lambda: run(ctx, ['pf', 'rule', 'list'])),
+        ('3', '添加转发规则', lambda: edit_rule(ctx, 'add')),
+        ('4', '修改转发规则', lambda: edit_rule(ctx, 'edit')),
+        ('5', '删除转发规则', lambda: edit_rule(ctx, 'delete')),
+        ('6', '查看 Realm 服务状态', lambda: run(ctx, ['pf', 'service', 'status'])),
+        ('7', '重启 Realm 服务', lambda: run(ctx, ['pf', 'service', 'restart'])),
+        ('8', '查看 Realm 最近日志', lambda: run(ctx, ['pf', 'service', 'logs'])),
+    ])
 
 
 def watch_progress(ctx):
@@ -386,39 +203,243 @@ def watch_progress(ctx):
     return watch(ctx)
 
 
+def configure_traffic_params(ctx):
+    from . import ratio, traffic
+    item = configuration(ctx)['traffic']
+    print('修改流量伪装参数（直接回车保留当前值；输入 0 取消）。\n')
+    while True:
+        supplied = ask('目标比例 上行:下行（0 返回）', item.get('ratio', '1:2.5'))
+        if supplied == '0':
+            raise Back()
+        try:
+            normalized = ratio.normalize(supplied)
+            break
+        except Error as exc:
+            print('输入有误：' + clean(exc))
+    cmd = [
+        'traffic', 'configure',
+        '--strategy', 'ratio',
+        '--ratio', normalized,
+        '--mbps', ask('补流限速 Mbps', item.get('mbps', 12.5)),
+        '--daily-gb', ask('每日兜底上限 GB', int(item.get('daily_bytes', 90_000_000_000) / 1e9)),
+        '--max-concurrency', ask('最大连接数（推荐 2）', item.get('max_concurrency', 2)),
+    ]
+    if run(ctx, cmd):
+        return
+    traffic.initialize_meter(ctx)
+
+
+def configure_qos_custom(ctx):
+    from .qos import load_settings
+    cfg = load_settings(ctx)
+    print('修改防限速阶梯与防护参数（直接回车采用现网推荐默认值）。\n')
+    run(ctx, [
+        'qos', 'apply',
+        '--normal-mbps', ask('非高峰常态突发上限 Mbps', cfg['normal_mbps']),
+        '--step1-mbps', ask('非高峰一档回落 Mbps', cfg['step1_mbps']),
+        '--step2-mbps', ask('非高峰二档保护 Mbps', cfg['step2_mbps']),
+        '--peak-normal-mbps', ask('晚高峰(19:30-23:30) 常态上限 Mbps', cfg['peak_normal_mbps']),
+        '--peak-step1-mbps', ask('晚高峰一档回落 Mbps', cfg['peak_step1_mbps']),
+        '--peak-step2-mbps', ask('晚高峰二档保护 Mbps', cfg['peak_step2_mbps']),
+        '--udp-limit-mbps', ask('UDP 独立防突发上限 Mbps', cfg['udp_limit_mbps']),
+        '--conn-limit', ask('单源 IP 并发 TCP 上限', cfg['conn_limit']),
+    ])
+
+
+def traffic_control_menu(ctx):
+    submenu(ctx, '补流任务启停与源站管理', [
+        ('1', '一键填入微信官方安装包源（6 源）', lambda: run(ctx, ['traffic', 'authorize', '--preset', 'wechat', '--replace'])),
+        ('2', '启用自动补流定时任务', lambda: run(ctx, ['traffic', 'enable', '--replace-legacy'])),
+        ('3', '暂停下载', lambda: run(ctx, ['traffic', 'pause'])),
+        ('4', '解除暂停', lambda: run(ctx, ['traffic', 'resume'])),
+        ('5', '停止当前下载', lambda: run(ctx, ['traffic', 'stop'])),
+        ('6', '关闭自动补流定时任务', lambda: run(ctx, ['traffic', 'disable'])),
+    ])
+
+
+def manual_download(ctx):
+    item = configuration(ctx)['traffic']
+    urls = item['authorized_urls']
+    if not urls:
+        print('当前未授权下载源，自动填入微信官方安装包源……')
+        if run(ctx, ['traffic', 'authorize', '--preset', 'wechat', '--replace']):
+            return
+    cmd = ['traffic', 'download', '--mb', ask('本次手动测速下载 MB（流式丢弃不占硬盘）', '10')]
+    if item.get('strategy') == 'ratio' and ask('即使比例已满足也强制实测？y/N', 'N').lower() == 'y':
+        cmd.append('--ignore-ratio')
+    run(ctx, cmd)
+
+
+def ratio_seed(ctx):
+    print('输入当前整机累计总流量（用于重启后补录历史，不会清零当日预算）。\n')
+    run(ctx, ['traffic', 'ratio-seed', '--upload-gb', ask('累计上行 GB'), '--download-gb', ask('累计下行 GB')])
+
+
+def configure_lightweight(ctx):
+    item = configuration(ctx)['traffic']
+    print('轻量服务器补流防抖与拥塞长退避设置（不影响已有流量统计）。\n')
+    jitter = ask('开启每批速率随机抖动（0.6x–1.0x）？y/N', 'y' if item.get('rate_jitter', True) else 'n').lower()
+    adaptive = ask('≤10 Mbps 自动收紧并发（1–2 连接）？y/N', 'y' if item.get('adaptive_concurrency', True) else 'n').lower()
+    backoff = ask('开启疑似限速/拥塞自动长退避？y/N', 'y' if item.get('congestion_backoff_enabled', True) else 'n').lower()
+    run(ctx, [
+        'traffic', 'configure',
+        '--rate-jitter' if jitter == 'y' else '--no-rate-jitter',
+        '--adaptive-concurrency' if adaptive == 'y' else '--no-adaptive-concurrency',
+        '--congestion-backoff' if backoff == 'y' else '--no-congestion-backoff',
+        '--congestion-cooldown-min-seconds', ask('拥塞长退避最少秒数', item.get('congestion_cooldown_min_seconds', 900)),
+        '--congestion-cooldown-max-seconds', ask('拥塞长退避最多秒数', item.get('congestion_cooldown_max_seconds', 1800)),
+    ])
+
+
+def qos_rules_menu(ctx):
+    submenu(ctx, '防限速规则管理', [
+        ('1', '查看防限速实时状态与重传率', lambda: run(ctx, ['qos', 'status'])),
+        ('2', '一键部署/更新默认防限速规则（现网参数）', lambda: run(ctx, ['qos', 'apply'])),
+        ('3', '自定义防限速档位参数', lambda: configure_qos_custom(ctx)),
+        ('4', '停用防限速规则（保留 SSH 与 Realm）', lambda: run(ctx, ['qos', 'disable'])),
+    ])
+
+
+def traffic_tools_menu(ctx):
+    submenu(ctx, '手动实测与历史流量校准', [
+        ('1', '手动下载实测（微信安装包，流式丢弃）', lambda: manual_download(ctx)),
+        ('2', '补录 / 校准整机历史累计流量', lambda: ratio_seed(ctx)),
+    ])
+
+
+def traffic_qos_menu(ctx):
+    submenu(ctx, '流量伪装与防限速', [
+        ('1', '查看实时下载进度（每秒刷新）', lambda: watch_progress(ctx)),
+        ('2', '查看防限速实时状态与重传率', lambda: run(ctx, ['qos', 'status'])),
+        ('3', '查看补流设置、用量与比例缺口', lambda: run(ctx, ['traffic', 'status'])),
+        ('4', '补流启停与微信下载源管理', lambda: traffic_control_menu(ctx) or False),
+        ('5', '修改补流参数（比例 / 限速 / 额度）', lambda: configure_traffic_params(ctx)),
+        ('6', '抖动与拥塞退避设置', lambda: configure_lightweight(ctx)),
+        ('7', '防限速规则管理（部署 / 自定义 / 停用）', lambda: qos_rules_menu(ctx) or False),
+        ('8', '手动实测与历史流量校准', lambda: traffic_tools_menu(ctx) or False),
+    ])
+
+
+def health_menu(ctx):
+    submenu(ctx, '系统体检与网络诊断', [
+        ('1', '完整系统体检（网卡 / 路由 / SSH / 监听端口）', lambda: run(ctx, ['health'])),
+        ('2', '查看云平台识别信息', lambda: run(ctx, ['cloud', 'show'])),
+        ('3', '查看系统基础信息（CPU / 内存 / 磁盘）', lambda: run(ctx, ['info'])),
+    ])
+
+
+def update_tool(ctx):
+    if run(ctx, ['update', '--check']):
+        return
+    if ask('确认下载、校验并更新 VPS Toolkit？y/N', 'N').lower() == 'y':
+        run(ctx, ['update'])
+    else:
+        print('未执行更新。')
+
+
+def maintenance_menu(ctx):
+    submenu(ctx, '工具维护', [
+        ('1', '创建配置备份', lambda: run(ctx, ['backup', 'create'])),
+        ('2', '恢复配置备份', lambda: run(ctx, ['backup', 'restore', ask('备份文件路径'), '--apply'])),
+        ('3', '查看操作日志', lambda: run(ctx, ['logs'])),
+        ('4', '检查并更新工具箱', lambda: update_tool(ctx)),
+        ('5', '卸载管理工具', lambda: run(ctx, ['uninstall'])),
+    ])
+
+
+def run_init_wizard(ctx):
+    from . import agent_batch, forwarder
+    from .presentation import render
+
+    print('【一键初始化 · 先勾选要执行的模块（直接回车默认 Y）】\n')
+    do_agent = ask('1) 检测并清理云厂商监控 / Agent？Y/n', 'Y').lower() != 'n'
+    do_disguise = ask('2) 配置流量伪装（微信官方安装包）+ 防限速规则？Y/n', 'Y').lower() != 'n'
+    use_default = True
+    if do_disguise:
+        print('   默认前置机参数：微信 6 源 · 比例 1:2.5 · 限速 12.5M · 日兜底 90G')
+        print('   防限速规则    ：CAKE 150/100/80 + 晚高峰 120/85/65 + 重传自保 8% + UDP 45M + 单IP 200并发')
+        use_default = ask('   直接使用以上默认推荐参数？（输 n 逐项自定义）Y/n', 'Y').lower() != 'n'
+    do_pf = ask('3) 运行安装 Realm 转发脚本（xwPF）？Y/n', 'Y').lower() != 'n'
+
+    if not any((do_agent, do_disguise, do_pf)):
+        print('\n未勾选任何模块，已退出向导。')
+        return
+
+    print('\n' + '─' * 50)
+    print('已选流程：{}  {}  {}'.format(
+        '✓ 监控清理' if do_agent else '× 监控清理',
+        ('✓ 流量伪装+防限速({})'.format('默认' if use_default else '自定义')) if do_disguise else '× 流量伪装+防限速',
+        '✓ 安装 Realm 转发脚本' if do_pf else '× 安装 Realm 转发脚本',
+    ))
+    print('─' * 50)
+
+    if do_agent:
+        print('\n━━━ [1/3] 云厂商监控与 Agent 检测清理 ━━━')
+        render(agent.audit(ctx))
+        plan = agent_batch.plan(ctx, scope='all')
+        detected = [e['id'] for e in plan['entries'] if e['status'] not in ('not_detected', 'excluded')]
+        if detected:
+            if ask('检测到云监控/Agent，是否一键卸载全部（含 cloud-init）？Y/n', 'Y').lower() != 'n':
+                remove_all(ctx, 'all')
+            elif ask('改为仅卸载监控类 Agent？y/N', 'N').lower() == 'y':
+                remove_all(ctx, 'monitoring')
+        else:
+            print('未检测到云厂商监控组件，继续下一步。')
+
+    if do_disguise:
+        print('\n━━━ [2/3] 流量伪装（微信安装包）+ 防限速规则 ━━━')
+        if use_default:
+            run(ctx, ['quickstart', '--replace-legacy'])
+        else:
+            run(ctx, [
+                'quickstart', '--replace-legacy',
+                '--ratio', ask('目标比例 上行:下行', '1:2.5'),
+                '--mbps', ask('微信安装包补流限速 Mbps', '12.5'),
+                '--daily-gb', ask('每日补流兜底上限 GB', '90'),
+                '--normal-mbps', ask('非高峰常态突发上限 Mbps', '150'),
+                '--step1-mbps', ask('非高峰一档回落 Mbps', '100'),
+                '--step2-mbps', ask('非高峰二档保护 Mbps', '80'),
+                '--peak-normal-mbps', ask('晚高峰(19:30-23:30) 常态上限 Mbps', '120'),
+                '--peak-step1-mbps', ask('晚高峰一档回落 Mbps', '85'),
+                '--peak-step2-mbps', ask('晚高峰二档保护 Mbps', '65'),
+                '--udp-limit-mbps', ask('UDP 独立防突发上限 Mbps', '45'),
+                '--conn-limit', ask('单源 IP 并发 TCP 上限', '200'),
+            ])
+
+    if do_pf:
+        print('\n━━━ [3/3] 安装 Realm 转发脚本（xwPF） ━━━')
+        ctx.require_root()
+        render(forwarder.repair(ctx, interactive=sys.stdin.isatty() and sys.stdout.isatty()))
+
+    print('\n✓ 所选初始化流程已全部完成！日常输入 sudo vps-toolkit 打开精简菜单，输入 pf 打开 Realm 转发面板。')
+
+
 def menu(ctx):
-    labels = ['查看系统信息', '查看云平台信息', '检查客户机 Agent', '管理可选 Agent 官方卸载', '验证卸载结果',
-              '安装/修复 PF', 'Realm 转发规则管理', 'Realm 服务管理', '手动下行下载测试', '下载任务调度',
-              '流量统计', '网络诊断', 'SSH 与网络检查', '配置备份', '配置恢复', '查看日志', '更新管理工具', '卸载管理工具']
-    commands = {'1': ['info'], '2': ['cloud', 'show'], '3': ['agent', 'audit'], '5': ['agent', 'verify'],
-                '6': ['pf', 'repair'], '11': ['traffic', 'status'], '12': ['network'], '13': ['health'],
-                '14': ['backup', 'create'], '16': ['logs'], '18': ['uninstall']}
+    choices = [
+        ('1', '★ 一键初始化全流程（清监控 → 流量伪装+防限速 → 装 Realm 转发脚本）'),
+        ('2', '流量伪装与防限速（微信补流 / CAKE / 晚高峰 / UDP / 进度）'),
+        ('3', 'Realm 端口转发（安装转发脚本 / 规则管理 / 服务日志）'),
+        ('4', '云厂商监控清理（检测 / 一键卸载 Agent）'),
+        ('5', '系统体检与网络诊断（网卡 / 路由 / SSH / 云平台）'),
+        ('6', '工具维护（备份恢复 / 日志 / 更新 / 卸载）'),
+    ]
     try:
         while True:
-            choice = choose('主菜单', [(str(i + 1), label) for i, label in enumerate(labels)], '退出工具', {'19': '0'})
+            choice = choose('主菜单', choices, '退出工具', {'q': '0', 'Q': '0'})
             if choice is None:
                 print('\n已退出 VPS Toolkit。')
                 return
-            title = labels[int(choice) - 1]
-            if choice == '7':
-                rule_menu(ctx)
-            elif choice == '8':
-                service_menu(ctx)
-            elif choice == '10':
-                traffic_menu(ctx)
+            if choice == '1':
+                action_page(ctx, '一键初始化全流程', lambda: run_init_wizard(ctx))
+            elif choice == '2':
+                traffic_qos_menu(ctx)
+            elif choice == '3':
+                pf_menu(ctx)
             elif choice == '4':
                 agent_menu(ctx)
-            elif choice in ('3', '5'):
-                agent_audit(ctx)
-            elif choice == '11':
-                action_page(ctx, '实时下载进度', lambda: watch_progress(ctx))
-            elif choice == '9':
-                action_page(ctx, title, lambda: download(ctx))
-            elif choice == '15':
-                action_page(ctx, title, lambda: run(ctx, ['backup', 'restore', ask('备份文件路径'), '--apply']))
-            elif choice == '17':
-                action_page(ctx, title, lambda: update(ctx))
-            else:
-                command_page(ctx, title, commands[choice])
+            elif choice == '5':
+                health_menu(ctx)
+            elif choice == '6':
+                maintenance_menu(ctx)
     except (EndMenu, KeyboardInterrupt):
         print('\n已退出 VPS Toolkit。')

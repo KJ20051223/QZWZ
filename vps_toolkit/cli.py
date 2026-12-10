@@ -99,8 +99,10 @@ def parser(human=False):
         q.add_argument('--sha256')
         q.add_argument('--ignore-ratio', action='store_true', help='显式手动实测忽略比例缺口，仍遵守日/月预算')
     q = t.add_parser('authorize')
-    q.add_argument('url')
+    q.add_argument('url', nargs='?')
     q.add_argument('--remove', action='store_true')
+    q.add_argument('--preset', choices=['wechat'], help='一键填入官方预设下载源（如 wechat 微信安装包）')
+    q.add_argument('--replace', action='store_true', help='使用 --preset 时替换已有下载源列表')
     q = t.add_parser('configure')
     for flag in ('daily-gb', 'monthly-gb', 'task-gb', 'mbps', 'link-mbps', 'reserve-mbps',
                  'batch-seconds', 'cooldown-min-seconds', 'cooldown-max-seconds',
@@ -143,6 +145,38 @@ def parser(human=False):
     q.add_argument('--sha256')
     q = sub.add_parser('uninstall')
     q.add_argument('--confirm')
+    qos_sub = sub.add_parser('qos', help='阿里云/轻量防限速套件（CAKE 动态阶梯 / 晚高峰 / UDP 限流 / 单 IP 并发 / 重传自保）').add_subparsers(dest='action', required=True)
+    qos_sub.add_parser('status')
+    qos_sub.add_parser('disable')
+    qa = qos_sub.add_parser('apply')
+    for flag in ('normal-mbps', 'step1-mbps', 'step2-mbps', 'peak-normal-mbps', 'peak-step1-mbps',
+                 'peak-step2-mbps', 'cake-rtt-ms', 'udp-limit-mbps', 'conn-limit', 'syn-rate'):
+        qa.add_argument('--' + flag, type=int)
+    qa.add_argument('--peak-start')
+    qa.add_argument('--peak-end')
+    qa.add_argument('--no-peak', action='store_true')
+    qa.add_argument('--no-retrans', action='store_true')
+    qa.add_argument('--no-shield', action='store_true')
+    qa.add_argument('--no-sysctl', action='store_true')
+    qa.add_argument('--no-realm-tuning', action='store_true')
+    qa.add_argument('--dry-run', action='store_true')
+    qs = sub.add_parser('quickstart', help='一键配置：防限速套件 + 微信官方安装包限速补流')
+    for flag in ('mbps', 'daily-gb', 'monthly-gb'):
+        qs.add_argument('--' + flag, type=float)
+    for flag in ('max-concurrency', 'normal-mbps', 'step1-mbps', 'step2-mbps',
+                 'peak-normal-mbps', 'peak-step1-mbps', 'peak-step2-mbps', 'udp-limit-mbps', 'conn-limit'):
+        qs.add_argument('--' + flag, type=int)
+    qs.add_argument('--ratio')
+    qs.add_argument('--ratio-schedule', choices=['follow', 'random'])
+    qs.add_argument('--ratio-interface')
+    qs.add_argument('--keep-urls', action='store_true')
+    qs.add_argument('--replace-legacy', action='store_true')
+    qs.add_argument('--no-enable-traffic', action='store_true')
+    qs.add_argument('--no-qos', action='store_true')
+    qs.add_argument('--no-shield', action='store_true')
+    qs.add_argument('--no-sysctl', action='store_true')
+    qs.add_argument('--no-realm-tuning', action='store_true')
+    qs.add_argument('--dry-run', action='store_true')
     return p
 
 
@@ -246,7 +280,17 @@ def traffic_dispatch(ctx, args):
         with traffic.engine.locked(ctx.path(item['state_dir'])):
             return traffic.ratio.seed(ctx, item, int(values[0] * 1e9), int(values[1] * 1e9))
     if action == 'authorize':
-        if args.remove:
+        if getattr(args, 'preset', None):
+            urls = traffic.preset_urls(args.preset)
+            if getattr(args, 'replace', False):
+                item['authorized_urls'] = list(urls)
+            else:
+                for preset_url in urls:
+                    if preset_url not in item['authorized_urls']:
+                        item['authorized_urls'].append(preset_url)
+        elif not args.url:
+            raise Error('请提供下载 URL，或使用 --preset wechat 填入微信官方安装包源')
+        elif args.remove:
             item['authorized_urls'] = [u for u in item['authorized_urls'] if u != args.url]
         elif args.url not in item['authorized_urls']:
             item['authorized_urls'].append(args.url)
@@ -373,31 +417,45 @@ def dispatch(ctx, args):
     if args.module in ('update', 'uninstall'):
         from .maintenance import update, uninstall
         return update(ctx, args) if args.module == 'update' else uninstall(ctx, args.confirm)
+    if args.module == 'qos':
+        from . import qos as qos_mod
+        if args.action == 'status':
+            return qos_mod.status(ctx)
+        if args.action == 'disable':
+            return qos_mod.disable(ctx)
+        overrides = {
+            key: getattr(args, key, None)
+            for key in ('normal_mbps', 'step1_mbps', 'step2_mbps', 'peak_normal_mbps', 'peak_step1_mbps',
+                        'peak_step2_mbps', 'cake_rtt_ms', 'udp_limit_mbps', 'conn_limit', 'syn_rate',
+                        'peak_start', 'peak_end')
+            if getattr(args, key, None) is not None
+        }
+        if getattr(args, 'no_peak', False):
+            overrides['peak_enabled'] = False
+        if getattr(args, 'no_retrans', False):
+            overrides['retrans_enabled'] = False
+        return qos_mod.apply(ctx, overrides=overrides or None,
+                             enable_shield=not getattr(args, 'no_shield', False),
+                             enable_sysctl=not getattr(args, 'no_sysctl', False),
+                             enable_realm_tuning=not getattr(args, 'no_realm_tuning', False),
+                             dry_run=getattr(args, 'dry_run', False))
+    if args.module == 'quickstart':
+        from . import quickstart as qs_mod
+        opts = {k: getattr(args, k, None) for k in vars(args)
+                if k not in ('module', 'human', 'root')}
+        return qs_mod.run_quickstart(ctx, opts)
     if args.module == 'wizard':
         return wizard(ctx)
     return menu(ctx)
 
 
 def wizard(ctx):
-    output(health.report(ctx), human=True)
-    output(agent.audit(ctx), human=True)
-    print('操作计划：保留既有服务、配置和任务状态；Agent 卸载、Realm 重启和新定时下载均单独确认。')
-    if input('是否进入 Agent 官方卸载菜单？[y/N]: ').strip().lower() == 'y':
-        identifier = input('组件名（空白跳过）: ').strip()
-        if identifier:
-            output(agent.remove(ctx, identifier, dry_run=True), human=True)
-            print('先核实官方文档和程序 SHA256，再执行 agent remove；不会在向导中自动卸载。')
-    if input('安装/修复 PF（xwPF / Realm）？[y/N]: ').strip().lower() == 'y':
-        ctx.require_root()
-        output(forwarder.repair(ctx, interactive=sys.stdin.isatty() and sys.stdout.isatty()), human=True)
-    if input('进行手动下载测试？将计入预算。[y/N]: ').strip().lower() == 'y':
-        url = input('已获授权的测试 URL: ').strip()
-        if url:
-            main(['traffic', 'authorize', url], ctx, human=True)
-            main(['traffic', 'download', '--mb', '10', '--url', url], ctx, human=True)
-    if input('明确启用新下载定时任务？[y/N]: ').strip().lower() == 'y':
-        main(['traffic', 'enable'], ctx, human=True)
-    return {'acceptance': health.report(ctx), 'backup': backup.create(ctx)}
+    from .menu import EndMenu, run_init_wizard
+    try:
+        run_init_wizard(ctx)
+    except (EndMenu, KeyboardInterrupt):
+        print('\n初始化向导已退出。')
+    return None
 
 
 def menu(ctx):

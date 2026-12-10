@@ -21,7 +21,7 @@ import tempfile
 import time
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
-VERSION = '3.4.4'
+VERSION = '3.5.0'
 PLAN_VERSION = 2
 PLAN_WORK_SECONDS = 40
 # Adjustable estimates, not measurements of real users or upload traffic.
@@ -43,12 +43,12 @@ ERRORS = (OSError, ValueError, http.client.HTTPException)
 BUILTINS = {
     'download': {
         'cn': [
-            {'name': '南京大学', 'kind': 'range', 'url': 'https://mirrors.nju.edu.cn/ubuntu-releases/24.04/ubuntu-24.04.4-live-server-amd64.iso'},
-            {'name': '中国科学技术大学', 'kind': 'range', 'url': 'https://mirrors.ustc.edu.cn/ubuntu-releases/24.04/ubuntu-24.04.4-live-server-amd64.iso'},
-            {'name': '清华大学', 'kind': 'range', 'url': 'https://mirrors.tuna.tsinghua.edu.cn/ubuntu-releases/24.04/ubuntu-24.04.4-live-server-amd64.iso'},
-            {'name': '北京外国语大学', 'kind': 'range', 'url': 'https://mirrors.bfsu.edu.cn/ubuntu-releases/24.04/ubuntu-24.04.4-live-server-amd64.iso'},
-            {'name': '浙江大学', 'kind': 'range', 'url': 'https://mirrors.zju.edu.cn/ubuntu-releases/24.04/ubuntu-24.04.4-live-server-amd64.iso'},
-            {'name': '中科院软件所', 'kind': 'range', 'url': 'https://mirror.iscas.ac.cn/ubuntu-releases/24.04/ubuntu-24.04.4-live-server-amd64.iso'},
+            {'name': '微信 Windows 官方安装包 (v6)', 'kind': 'range', 'url': 'https://dldir1v6.qq.com/weixin/Windows/WeChatSetup.exe'},
+            {'name': '微信 Windows 官方安装包 (主站)', 'kind': 'range', 'url': 'https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe'},
+            {'name': '微信 Linux AppImage 官方安装包 (v6)', 'kind': 'range', 'url': 'https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.AppImage'},
+            {'name': '微信 Linux AppImage 官方安装包 (主站)', 'kind': 'range', 'url': 'https://dldir1.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.AppImage'},
+            {'name': '微信 Linux DEB 官方安装包 (v6)', 'kind': 'range', 'url': 'https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb'},
+            {'name': '微信 Linux DEB 官方安装包 (主站)', 'kind': 'range', 'url': 'https://dldir1.qq.com/weixin/Universal/Linux/WeChatLinux_x86_64.deb'},
         ],
         'overseas': [
             {'name': 'Cloudflare', 'kind': 'generated', 'url': 'https://speed.cloudflare.com/__down'},
