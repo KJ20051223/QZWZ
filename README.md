@@ -116,4 +116,10 @@ nft list table inet qos_shield
 - **流量计量差异**：比例模式读网卡 `/proc/net/dev` 累计字节，按十进制（`1 GB = 10^9 B`）算，和云商账单会有轻微误差，预算建议留一点余量。
 - **环境要求**：Linux (`x86_64` / `ARM64`)、Python 3.8+、`systemd` 或 `OpenRC`。
 
+## 致谢
+
+首先感谢 [zywe03/realm-xwPF](https://github.com/zywe03/realm-xwPF) 的 xwPF 脚本，本项目在调用 xwPF 时做了国内加速源适配，方便国内服务器直接一键安装部署。
+
+---
+
 更多细节见 [`docs/`](docs/ARCHITECTURE.md) · 协议：[MIT License](LICENSE) & [`REALM-XWPF-LICENSE`](REALM-XWPF-LICENSE)。
