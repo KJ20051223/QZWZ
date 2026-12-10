@@ -109,8 +109,8 @@ class QosAndQuickstartTests(unittest.TestCase):
 
     def test_menu_qos_and_wechat_preset_flow(self):
         out = io.StringIO()
-        # 2 (流量伪装与防限速) -> 4 (启停与源站) -> 1 (一键填入微信源) -> 0 -> 0 -> 2 (防限速状态) -> 0 -> 0 -> 0
-        answers = iter(['2', '4', '1', '0', '0', '2', '0', '0', '0'])
+        # 2 (流量伪装与防限速) -> 3 (启停与微信源) -> 1 (一键填入微信源) -> 0 -> 0 -> 5 -> 1 (防限速状态) -> 0 -> 0 -> 0 -> 0
+        answers = iter(['2', '3', '1', '0', '0', '5', '1', '0', '0', '0', '0'])
         with patch('sys.stdout', out), patch('builtins.input', side_effect=lambda _: next(answers)):
             rc = cli.main([], self.ctx)
         self.assertEqual(rc, 0)

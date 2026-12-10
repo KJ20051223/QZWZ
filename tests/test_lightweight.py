@@ -376,7 +376,7 @@ class LightweightOptimizationTests(unittest.TestCase):
     def test_lightweight_menu_page_toggles_and_preserves_state(self):
         self.cfg['traffic'].update(strategy='ratio', enabled=True, paused=True)
         save_config(self.ctx, self.cfg)
-        answers = iter(['2', '6', 'n', 'n', 'y', '600', '1200', '0', '0', '0'])
+        answers = iter(['2', '4', '2', 'n', 'n', 'y', '600', '1200', '0', '0', '0', '0'])
         with patch('sys.stdout', io.StringIO()), patch('sys.stderr', io.StringIO()), \
                 patch('builtins.input', side_effect=lambda _: next(answers)), \
                 patch.object(traffic, 'initialize_meter', return_value={}):

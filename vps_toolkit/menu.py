@@ -157,11 +157,10 @@ def agent_remove_single(ctx):
 
 def agent_menu(ctx):
     submenu(ctx, '云厂商监控清理', [
-        ('1', '检测云监控 / Agent 现状', lambda: run(ctx, ['agent', 'audit'])),
-        ('2', '一键卸载全部已检测 Agent（含 cloud-init）', lambda: remove_all(ctx, 'all')),
-        ('3', '仅卸载监控类 Agent', lambda: remove_all(ctx, 'monitoring')),
-        ('4', '单项官方卸载', lambda: agent_remove_single(ctx)),
-        ('5', '查看上次批量卸载报告', lambda: run(ctx, ['agent', 'removal-report'])),
+        ('1', '检测监控 / Agent', lambda: run(ctx, ['agent', 'audit'])),
+        ('2', '一键卸载全部（含 cloud-init）', lambda: remove_all(ctx, 'all')),
+        ('3', '仅卸载监控 Agent', lambda: remove_all(ctx, 'monitoring')),
+        ('4', '查看上次卸载报告', lambda: run(ctx, ['agent', 'removal-report'])),
     ])
 
 
@@ -185,16 +184,28 @@ def edit_rule(ctx, operation):
     run(ctx, command)
 
 
+def pf_rule_action(ctx):
+    op = ask('操作：1 添加 / 2 修改 / 3 删除（0 返回）', '0')
+    if op == '0':
+        raise Back()
+    if op not in ('1', '2', '3'):
+        raise Error('请输入 1、2 或 3')
+    edit_rule(ctx, {'1': 'add', '2': 'edit', '3': 'delete'}[op])
+
+
+def pf_status_logs(ctx):
+    run(ctx, ['pf', 'service', 'status'])
+    print()
+    run(ctx, ['pf', 'service', 'logs'])
+
+
 def pf_menu(ctx):
     submenu(ctx, 'Realm 端口转发', [
         ('1', '安装 / 修复 Realm 转发脚本（xwPF）', lambda: run(ctx, ['pf', 'repair'])),
         ('2', '查看转发规则', lambda: run(ctx, ['pf', 'rule', 'list'])),
-        ('3', '添加转发规则', lambda: edit_rule(ctx, 'add')),
-        ('4', '修改转发规则', lambda: edit_rule(ctx, 'edit')),
-        ('5', '删除转发规则', lambda: edit_rule(ctx, 'delete')),
-        ('6', '查看 Realm 服务状态', lambda: run(ctx, ['pf', 'service', 'status'])),
-        ('7', '重启 Realm 服务', lambda: run(ctx, ['pf', 'service', 'restart'])),
-        ('8', '查看 Realm 最近日志', lambda: run(ctx, ['pf', 'service', 'logs'])),
+        ('3', '添加 / 修改 / 删除规则', lambda: pf_rule_action(ctx)),
+        ('4', '查看服务状态与日志', lambda: pf_status_logs(ctx)),
+        ('5', '重启 Realm 服务', lambda: run(ctx, ['pf', 'service', 'restart'])),
     ])
 
 
@@ -307,43 +318,63 @@ def traffic_tools_menu(ctx):
     ])
 
 
+def traffic_qos_overview(ctx):
+    run(ctx, ['traffic', 'status'])
+    run(ctx, ['qos', 'status'])
+
+
+def traffic_params_menu(ctx):
+    submenu(ctx, '修改补流参数', [
+        ('1', '比例 / 限速 / 日上限 / 并发', lambda: configure_traffic_params(ctx)),
+        ('2', '速率抖动与拥塞退避', lambda: configure_lightweight(ctx)),
+    ])
+
+
 def traffic_qos_menu(ctx):
     submenu(ctx, '流量伪装与防限速', [
-        ('1', '查看实时下载进度（每秒刷新）', lambda: watch_progress(ctx)),
-        ('2', '查看防限速实时状态与重传率', lambda: run(ctx, ['qos', 'status'])),
-        ('3', '查看补流设置、用量与比例缺口', lambda: run(ctx, ['traffic', 'status'])),
-        ('4', '补流启停与微信下载源管理', lambda: traffic_control_menu(ctx) or False),
-        ('5', '修改补流参数（比例 / 限速 / 额度）', lambda: configure_traffic_params(ctx)),
-        ('6', '抖动与拥塞退避设置', lambda: configure_lightweight(ctx)),
-        ('7', '防限速规则管理（部署 / 自定义 / 停用）', lambda: qos_rules_menu(ctx) or False),
-        ('8', '手动实测与历史流量校准', lambda: traffic_tools_menu(ctx) or False),
+        ('1', '实时下载进度（每秒刷新）', lambda: watch_progress(ctx)),
+        ('2', '补流与防限速状态总览', lambda: traffic_qos_overview(ctx)),
+        ('3', '启停任务与重置微信源', lambda: traffic_control_menu(ctx) or False),
+        ('4', '修改补流参数（比例 / 限速 / 抖动）', lambda: traffic_params_menu(ctx) or False),
+        ('5', '防限速规则（部署 / 自定义 / 停用）', lambda: qos_rules_menu(ctx) or False),
+        ('6', '手动实测与校准历史流量', lambda: traffic_tools_menu(ctx) or False),
     ])
 
 
 def health_menu(ctx):
     submenu(ctx, '系统体检与网络诊断', [
-        ('1', '完整系统体检（网卡 / 路由 / SSH / 监听端口）', lambda: run(ctx, ['health'])),
-        ('2', '查看云平台识别信息', lambda: run(ctx, ['cloud', 'show'])),
-        ('3', '查看系统基础信息（CPU / 内存 / 磁盘）', lambda: run(ctx, ['info'])),
+        ('1', '系统与网络体检（网卡 / 路由 / SSH / 端口）', lambda: run(ctx, ['health'])),
+        ('2', '查看云平台识别', lambda: run(ctx, ['cloud', 'show'])),
     ])
 
 
 def update_tool(ctx):
     if run(ctx, ['update', '--check']):
         return
-    if ask('确认下载、校验并更新 VPS Toolkit？y/N', 'N').lower() == 'y':
+    if ask('确认下载、校验并更新 流量伪装？y/N', 'N').lower() == 'y':
         run(ctx, ['update'])
     else:
         print('未执行更新。')
 
 
+def backup_restore_action(ctx):
+    op = ask('操作：1 创建备份 / 2 恢复备份（0 返回）', '1')
+    if op == '0':
+        raise Back()
+    if op == '1':
+        run(ctx, ['backup', 'create'])
+    elif op == '2':
+        run(ctx, ['backup', 'restore', ask('备份文件路径'), '--apply'])
+    else:
+        raise Error('请输入 1 或 2')
+
+
 def maintenance_menu(ctx):
     submenu(ctx, '工具维护', [
-        ('1', '创建配置备份', lambda: run(ctx, ['backup', 'create'])),
-        ('2', '恢复配置备份', lambda: run(ctx, ['backup', 'restore', ask('备份文件路径'), '--apply'])),
-        ('3', '查看操作日志', lambda: run(ctx, ['logs'])),
-        ('4', '检查并更新工具箱', lambda: update_tool(ctx)),
-        ('5', '卸载管理工具', lambda: run(ctx, ['uninstall'])),
+        ('1', '备份 / 恢复配置', lambda: backup_restore_action(ctx)),
+        ('2', '检查并更新工具', lambda: update_tool(ctx)),
+        ('3', '查看最近日志', lambda: run(ctx, ['logs'])),
+        ('4', '卸载本工具', lambda: run(ctx, ['uninstall'])),
     ])
 
 

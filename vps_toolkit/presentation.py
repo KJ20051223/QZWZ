@@ -160,77 +160,70 @@ def health(value, module):
 
 def agents(value):
     cloud(value.get('cloud', {}))
-    section('Agent 检测结果')
-    for component in value.get('components', []):
-        row(AGENTS.get(component['id'], component['id']), component['state'])
-    for component in value.get('components', []):
-        evidence = {key: component[key] for key in ('paths', 'processes', 'services', 'packages', 'startup_or_install_records') if component.get(key)}
-        if evidence:
-            section(AGENTS.get(component['id'], component['id']) + ' · 发现依据')
-            tree(evidence)
-            row('官方文档', component.get('official_document'))
-    for message in value.get('limitations', []):
-        row('检查限制', message)
-    if value.get('layers'):
-        section('检测范围', '\n'.join(value['layers'].values()))
-    section('控制台核对', value.get('console_notice', ''))
+    detected, clean_list = [], []
+    for c in value.get('components', []):
+        label = AGENTS.get(c['id'], c['id'])
+        if c['state'] == 'not_detected':
+            clean_list.append(label)
+        else:
+            detected.append((label, c))
+    section('监控 / Agent 检测')
+    if not detected:
+        row('检测结果', '未发现云厂商监控或 Agent 组件')
+    for label, c in detected:
+        brief = []
+        if c.get('services'):
+            brief.append('服务:' + ','.join(c['services'][:3]))
+        if c.get('processes'):
+            brief.append('进程:' + str(len(c['processes'])) + '个')
+        row(label, scalar(c['state']) + ('（' + ' / '.join(brief) + '）' if brief else ''))
+    if clean_list:
+        row('未检测到', '、'.join(clean_list))
 
 
 def traffic_settings(item):
-    for key in ('strategy', 'enabled', 'paused', 'daily_bytes', 'monthly_bytes', 'task_bytes', 'mbps', 'region', 'timezone'):
-        if key in item:
-            row(LABELS[key], size(item[key]) if key.endswith('_bytes') else item[key])
-    row('下载方式', '仅下行测速' if item.get('download_mode') == 'speedtest' else '文件分段下载')
-    row('最大连接数', item['max_concurrency'])
-    row('每批目标时间', '{} 秒'.format(item.get('batch_seconds', 8)))
-    row('批次随机间隔', '{}–{} 秒'.format(item.get('cooldown_min_seconds', 5), item.get('cooldown_max_seconds', 10)))
-    row('速率随机抖动', '开启（{:.0f}%–100%）'.format(item.get('rate_jitter_min_ratio', 0.6) * 100)
-        if item.get('rate_jitter', True) else '关闭')
-    row('低速自适应并发', '开启（≤10 Mbps 限 1–2 连接）' if item.get('adaptive_concurrency', True) else '关闭')
-    if item.get('link_mbps') is not None:
-        row('共享链路/业务预留', '{} / {} Mbps（双向 TX+RX 动态避让）'.format(item['link_mbps'], item.get('reserve_mbps', 0)))
-    row('拥塞长退避', '开启（{:.0f}–{:.0f} 秒）'.format(
-        item.get('congestion_cooldown_min_seconds', 900), item.get('congestion_cooldown_max_seconds', 1800))
-        if item.get('congestion_backoff_enabled', True) else '关闭')
+    st = '已暂停' if item.get('paused') else ('已启用' if item.get('enabled') else '未启用')
+    row('模式与状态', '{} · {}'.format(scalar(item.get('strategy', 'quota')), st))
+    row('限速与额度', '{} Mbps · 日上限 {} · 月上限 {} · {} 并发'.format(
+        item.get('mbps'), size(item.get('daily_bytes', 0)), size(item.get('monthly_bytes', 0)), item.get('max_concurrency', 2)))
     if item.get('strategy') == 'ratio':
-        for key in ('ratio', 'ratio_schedule', 'ratio_interface', 'ratio_tolerance_pct'):
-            row(LABELS[key], item.get(key))
-    row('允许时段', ' — '.join(item.get('window', [])))
-    row('固定时刻', '、'.join(item.get('times', [])) or '未指定')
-    row('已授权下载资源', '{} 个'.format(len(item.get('authorized_urls', []))))
+        row('比例与源站', '目标 {}（{}）· {} 个源（{}）'.format(
+            item.get('ratio'), scalar(item.get('ratio_schedule', 'random')),
+            len(item.get('authorized_urls', [])), scalar(item.get('region', 'cn'))))
+    else:
+        row('源站与时段', '{} 个源（{}）· 时段 {}'.format(
+            len(item.get('authorized_urls', [])), scalar(item.get('region', 'cn')),
+            '-'.join(item.get('window', ['00:00', '23:59']))))
+    flags = []
+    if item.get('rate_jitter', True):
+        flags.append('速率抖动')
+    if item.get('congestion_backoff_enabled', True):
+        flags.append('拥塞退避')
+    if item.get('link_mbps') is not None:
+        flags.append('业务避让({}/{}M)'.format(item['link_mbps'], item.get('reserve_mbps', 0)))
+    row('保护与时区', '{} · {}'.format(' + '.join(flags) or '无', item.get('timezone', 'Asia/Shanghai')))
 
 
 def traffic_status(value):
-    row('统计时间', value['time'])
-    section('下载设置')
+    section('补流设置')
     traffic_settings(value['settings'])
-    section('本工具下载用量')
-    row('今日已用', size(value['today_bytes']))
-    row('本月剩余额度', size(value['monthly_remaining']))
-    row('当前可用额度', size(value['remaining_bytes']))
-    if value.get('machine_traffic'):
-        section('整机累计比例')
-        tree(value['machine_traffic'])
-    health_state = value.get('congestion_health') or {}
-    if (health_state.get('cooldown_remaining_seconds', 0) > 0
-            or health_state.get('consecutive_slow_batches', 0) > 0
-            or health_state.get('consecutive_transient_retries', 0) > 0):
-        section('速率健康度与退避状态')
-        tree(health_state)
+    section('用量与比例')
+    row('今日已下 / 剩余预算', '{} / {}（本月剩余 {}）'.format(
+        size(value['today_bytes']), size(value['remaining_bytes']), size(value['monthly_remaining'])))
+    m = value.get('machine_traffic')
+    if m:
+        up, dn = m.get('upload_bytes', 0), m.get('download_bytes', 0)
+        act = m.get('actual_down_per_up')
+        ratio_txt = '1:{:.2f}'.format(act) if isinstance(act, (int, float)) else '-'
+        row('整机累计', '上行 {} / 下行 {}（当前 {}）· 待补 {}'.format(
+            size(up), size(dn), ratio_txt, size(m.get('needed_bytes', 0))))
+    hs = value.get('congestion_health') or {}
+    if hs.get('cooldown_remaining_seconds', 0) > 0:
+        row('退避等待', '{} · 剩余 {:.0f} 秒'.format(scalar(hs.get('cooldown_reason')), hs['cooldown_remaining_seconds']))
     if value.get('source_health'):
         section('已跳过/冷却中的下载源')
         for url, info in value['source_health'].items():
-            reason = scalar(info.get('reason') or info.get('error', '冷却中'))
-            extra = ' ({} / {})'.format(info.get('address'), info.get('country')) if info.get('address') else ''
-            row(url, '{}{} · {}'.format(reason, extra, info.get('error', '')))
-    jobs = value.get('jobs', [])[-5:]
-    if jobs:
-        section('最近下载任务')
-        for job in jobs:
-            row(job.get('id', '')[:12], '{} · {} / {}'.format(scalar(job.get('status')), size(job.get('received_bytes', 0)), size(job.get('requested_bytes', 0))))
-    row('说明', value.get('note', ''))
-    if value.get('legacy_timer_preserved'):
-        row('旧入口', '检测到兼容定时配置，其启用状态由服务管理器决定')
+            row(url, '{} · {}'.format(scalar(info.get('reason') or '冷却中'), info.get('error', '')))
 
 
 def rules(value):
@@ -247,47 +240,35 @@ def rules(value):
 
 
 def render_progress(value):
-    row('下载状态', value['status'])
-    row('入口', value['entry'])
-    if value.get('id'):
-        row('任务编号', value['id'])
+    row('状态', '{} · {}'.format(scalar(value['status']), value['entry']))
     if value.get('requested_bytes'):
         percent = value.get('percent') or 0
-        filled = int(percent * 24 / 100)
-        row('当前任务进度', '[{}{}] {:.1f}%'.format('#' * filled, '-' * (24 - filled), percent))
-        row('已接收 / 本次目标', '{} / {}'.format(size(value['received_bytes']), size(value['requested_bytes'])))
-        row('本次任务还剩', size(max(0, value['requested_bytes'] - value['received_bytes'])))
-    row('当前有效负载速度', '{:.2f} Mbps'.format(value['speed_mbps']))
-    row('设置限速', '{} Mbps'.format(value['configured_mbps']))
+        filled = int(percent * 20 / 100)
+        row('进度', '[{}{}] {:.1f}% ({} / {})'.format(
+            '#' * filled, '-' * (20 - filled), percent, size(value['received_bytes']), size(value['requested_bytes'])))
+    rate_info = '{:.2f} Mbps（限速 {} Mbps'.format(value['speed_mbps'], value['configured_mbps'])
     if value.get('effective_rate_mbps') is not None:
-        row('当批动态限速上限', '{:.2f} Mbps'.format(value['effective_rate_mbps']))
-    if value.get('external_mbps') is not None and value['external_mbps'] > 0:
-        row('外部业务双向占用', '{:.2f} Mbps'.format(value['external_mbps']))
+        rate_info += ' · 当批 {:.2f}M'.format(value['effective_rate_mbps'])
+    rate_info += '）'
+    row('实时速率', rate_info)
     if value.get('cooldown_remaining_seconds', 0) > 0:
-        label = '疑似限速/拥塞长退避剩余' if value.get('cooldown_reason') == 'congestion' else '下批开始前还需等待'
-        row(label, '{:.1f} 秒'.format(value['cooldown_remaining_seconds']))
-        if value.get('cooldown_detail'):
-            row('退避原因', value['cooldown_detail'])
-    if 'connections' in value:
-        row('连接数 / 配置上限', '{} / {}'.format(value['connections'], value['max_concurrency']))
-        row('下载方式', '仅下行测速' if value['download_mode'] == 'speedtest' else '文件分段下载')
-    if value.get('eta_seconds') is not None:
-        row('本次任务估计剩余', '{:.0f} 秒'.format(value['eta_seconds']))
-    section('今日下载')
-    row('今日已接收（含待结算）', size(value['today_bytes']))
-    row('今日已结算', size(value['today_settled_bytes']))
-    row('每日补下载上限', size(value['daily_limit_bytes']))
-    row('当前剩余下载预算', size(value['remaining_bytes']))
-    row('策略', value['strategy'])
-    row('下载已暂停', value['paused'])
-    if value.get('machine_traffic'):
-        section('整机累计比例')
-        machine = value['machine_traffic']
+        label = '疑似限速/拥塞长退避剩余' if value.get('cooldown_reason') == 'congestion' else '等待下批剩余'
+        row(label, '{:.1f} 秒{}'.format(value['cooldown_remaining_seconds'],
+                                        '（' + value['cooldown_detail'] + '）' if value.get('cooldown_detail') else ''))
+    row('今日已下 / 上限', '{}（今日已结算 {}）/ {}（剩余 {}）'.format(
+        size(value['today_bytes']), size(value['today_settled_bytes']), size(value['daily_limit_bytes']), size(value['remaining_bytes'])))
+    machine = value.get('machine_traffic')
+    if machine:
         if 'needed_bytes' in machine:
             row('达到比例还需补下载（含容差）', size(machine['needed_bytes']))
             row('当前预算内最多可补', size(machine['fillable_now_bytes']))
-        tree({key: data for key, data in machine.items() if key not in ('needed_bytes', 'fillable_now_bytes')})
-    row('说明', value['note'])
+        if 'upload_bytes' in machine and 'download_bytes' in machine:
+            act = machine.get('actual_down_per_up')
+            r_txt = '1:{:.2f}'.format(act) if isinstance(act, (int, float)) else '-'
+            row('整机累计', '上行 {} / 下行 {}（当前 {}）'.format(
+                size(machine['upload_bytes']), size(machine['download_bytes']), r_txt))
+        elif machine.get('note'):
+            row('整机计量', machine['note'])
 
 
 def render_batch(value):
@@ -324,67 +305,39 @@ def render_batch(value):
 
 def render_qos(value):
     if value.get('qos_action') == 'disable':
-        row('操作', '已停用防限速套件')
-        if value.get('services'):
-            section('服务状态')
-            tree(value['services'])
-        row('说明', value.get('note', ''))
-        return
-    if value.get('qos_action') == 'apply':
-        row('模式', '仅预览（未写入）' if value.get('dry_run') else '已部署并生效')
-        cfg = value.get('settings', {})
-        section('防限速策略参数')
-        row('非高峰三档 (CAKE)', '{} / {} / {} Mbps（rtt {}ms）'.format(
-            cfg.get('normal_mbps'), cfg.get('step1_mbps'), cfg.get('step2_mbps'), cfg.get('cake_rtt_ms')))
-        row('晚高峰自动收紧', '开启（{}–{} 北京时间：{} / {} / {} Mbps）'.format(
-            cfg.get('peak_start'), cfg.get('peak_end'),
-            cfg.get('peak_normal_mbps'), cfg.get('peak_step1_mbps'), cfg.get('peak_step2_mbps'))
-            if cfg.get('peak_enabled') else '关闭')
-        row('TCP 重传异常自保', '开启（30s ≥ {}% 持续 {}s 自动降档）'.format(
-            cfg.get('retrans_trigger_pct'), cfg.get('retrans_trigger_hold_sec'))
-            if cfg.get('retrans_enabled') else '关闭')
-        row('UDP 防突发 / 单IP并发', '{} Mbps / {} 并发（SYN {}/s）'.format(
-            cfg.get('udp_limit_mbps'), cfg.get('conn_limit'), cfg.get('syn_rate')))
-        if value.get('services'):
-            section('服务状态')
-            tree(value['services'])
-        if value.get('realm_tuning'):
-            section('Realm 进程热调优')
-            tree(value['realm_tuning'])
-        row('说明', value.get('note', ''))
+        row('状态', '已停用防限速规则（SSH 与 Realm 已保留）')
         return
     cfg = value.get('settings', {})
     section('防限速配置')
-    row('非高峰三档', '{} / {} / {} Mbps'.format(cfg.get('normal_mbps'), cfg.get('step1_mbps'), cfg.get('step2_mbps')))
-    row('晚高峰三档', '{} / {} / {} Mbps（{}–{} 北京时间）'.format(
-        cfg.get('peak_normal_mbps'), cfg.get('peak_step1_mbps'), cfg.get('peak_step2_mbps'),
-        cfg.get('peak_start'), cfg.get('peak_end')) if cfg.get('peak_enabled') else '关闭')
-    row('UDP 限流 / 单IP并发', '{} Mbps / {} 并发'.format(cfg.get('udp_limit_mbps'), cfg.get('conn_limit')))
-    row('80/443 等 Web/TLS 监听', '无（合规安全）' if value.get('web_tls_clean') else '发现监听，请核查！')
+    peak_txt = '晚高峰({}-{}) {}/{}/{}M'.format(
+        cfg.get('peak_start'), cfg.get('peak_end'),
+        cfg.get('peak_normal_mbps'), cfg.get('peak_step1_mbps'), cfg.get('peak_step2_mbps')) if cfg.get('peak_enabled') else '晚高峰关闭'
+    row('阶梯限速', '非高峰 {}/{}/{}M · {} · rtt {}ms'.format(
+        cfg.get('normal_mbps'), cfg.get('step1_mbps'), cfg.get('step2_mbps'), peak_txt, cfg.get('cake_rtt_ms', 50)))
+    row('防护阈值', 'UDP {}M · 单IP {} 并发 · 重传自保 {}%'.format(
+        cfg.get('udp_limit_mbps'), cfg.get('conn_limit'), cfg.get('retrans_trigger_pct')))
+    if 'web_tls_clean' in value:
+        row('80/443 监听', '无（安全）' if value['web_tls_clean'] else '发现监听，请核查！')
     if value.get('services'):
-        section('相关服务状态')
-        tree(value['services'])
-    if value.get('live_guard'):
-        section('qos-guard 实时状态')
-        tree(value['live_guard'])
-    if value.get('qdisc'):
-        section('当前网卡队列 ({})'.format(value.get('iface') or 'unknown'), value['qdisc'])
-    row('说明', value.get('note', ''))
+        row('服务状态', ' | '.join('{}:{}'.format(k.replace('.service', ''), v) for k, v in value['services'].items()))
+    live = value.get('live_guard')
+    if isinstance(live, dict):
+        row('当前实时', '{}/{} ({}M) · 60s 出站 {}M / 入站 {}M · 30s 重传 {}%'.format(
+            live.get('profile'), live.get('tier'), live.get('egress_cap_mbps'),
+            live.get('tx_60s_mbps'), live.get('rx_60s_mbps'), live.get('retrans_30s_pct')))
 
 
 def render_quickstart(value):
     row('状态', '仅预览（未写入）' if value.get('dry_run') else '一键配置已生效')
     if value.get('scheduler'):
-        row('补流调度', value['scheduler'])
+        row('调度状态', value['scheduler'])
     if value.get('traffic'):
-        section('微信安装包限速补流设置')
+        section('微信补流设置')
         traffic_settings(value['traffic'])
     if isinstance(value.get('qos'), dict) and not value['qos'].get('skipped'):
-        section('防限速套件')
         render_qos(value['qos'])
     if value.get('backup'):
-        row('自动备份', value['backup'].get('archive'))
-    row('说明', value.get('note', ''))
+        row('配置备份', value['backup'].get('archive'))
 
 
 def render(value, args=None):

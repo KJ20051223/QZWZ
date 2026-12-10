@@ -40,14 +40,14 @@ class MenuTests(unittest.TestCase):
         self.assertNotIn('"provider"', self.out.getvalue())
 
     def test_nested_traffic_control_zero_returns_cleanly(self):
-        # 2 (流量伪装与防限速) -> 4 (补流启停与微信下载源管理) -> 4 (解除暂停) -> 0 -> 0 -> 0 -> 0
-        self.assertEqual(self.interact(['2', '4', '4', '0', '0', '0', '0']), 0)
+        # 2 (流量伪装与防限速) -> 3 (启停任务与重置微信源) -> 4 (解除暂停) -> 0 -> 0 -> 0 -> 0
+        self.assertEqual(self.interact(['2', '3', '4', '0', '0', '0', '0']), 0)
         self.assertIn('操作：解除暂停', self.out.getvalue())
         self.assertFalse(read_json(self.ctx.config_path)['traffic']['paused'])
 
     def test_traffic_param_form_normalizes_ratio_and_reprompts_invalid(self):
-        # 2 -> 5 (修改补流参数) -> invalid '1/2' -> valid '１：３' -> mbps '10' -> daily '60' -> conc '2' -> 0 -> 0 -> 0
-        self.assertEqual(self.interact(['2', '5', '1/2', '１：３', '10', '60', '2', '0', '0', '0']), 0)
+        # 2 -> 4 -> 1 (比例/限速/日上限/并发) -> invalid '1/2' -> valid '１：３' -> mbps '10' -> daily '60' -> conc '2' -> 0 -> 0 -> 0 -> 0
+        self.assertEqual(self.interact(['2', '4', '1', '1/2', '１：３', '10', '60', '2', '0', '0', '0', '0']), 0)
         item = read_json(self.ctx.config_path)['traffic']
         self.assertEqual(item['ratio'], '1:3')
         self.assertEqual(item['mbps'], 10.0)
@@ -57,7 +57,7 @@ class MenuTests(unittest.TestCase):
 
     def test_invalid_ratio_can_return_without_saving(self):
         before = self.ctx.config_path.read_bytes()
-        self.assertEqual(self.interact(['2', '5', '1/2', '0', '0', '0']), 0)
+        self.assertEqual(self.interact(['2', '4', '1', '1/2', '0', '0', '0', '0']), 0)
         self.assertEqual(self.ctx.config_path.read_bytes(), before)
 
 
