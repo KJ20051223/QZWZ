@@ -21,7 +21,7 @@ def clear_screen():
 def screen(title):
     clear_screen()
     print('═' * 50)
-    print('  VPS Toolkit {}  /  {}'.format(__version__, title))
+    print('  流量伪装 {}  /  {}'.format(__version__, title))
     print('═' * 50)
     print()
 
@@ -411,7 +411,7 @@ def run_init_wizard(ctx):
         ctx.require_root()
         render(forwarder.repair(ctx, interactive=sys.stdin.isatty() and sys.stdout.isatty()))
 
-    print('\n✓ 所选初始化流程已全部完成！日常输入 sudo vps-toolkit 打开精简菜单，输入 pf 打开 Realm 转发面板。')
+    print('\n✓ 所选初始化流程已全部完成！日常输入 sudo wz 可打开精简菜单，输入 pf 打开 Realm 转发面板。')
 
 
 def menu(ctx):
@@ -427,7 +427,7 @@ def menu(ctx):
         while True:
             choice = choose('主菜单', choices, '退出工具', {'q': '0', 'Q': '0'})
             if choice is None:
-                print('\n已退出 VPS Toolkit。')
+                print('\n已退出 流量伪装。')
                 return
             if choice == '1':
                 action_page(ctx, '一键初始化全流程', lambda: run_init_wizard(ctx))
@@ -442,4 +442,4 @@ def menu(ctx):
             elif choice == '6':
                 maintenance_menu(ctx)
     except (EndMenu, KeyboardInterrupt):
-        print('\n已退出 VPS Toolkit。')
+        print('\n已退出 流量伪装。')

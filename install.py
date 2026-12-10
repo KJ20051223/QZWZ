@@ -79,6 +79,9 @@ def install(ctx, python=sys.executable, no_wizard=False):
         save_config(ctx, config)
         launcher = '#!/bin/sh\n# VPS_TOOLKIT_MANAGED\nexec "{}" /opt/vps-toolkit/current/run.py "$@"\n'.format(python)
         replace(owned, launcher, 0o755)
+        wz = ctx.path('/usr/local/bin/wz')
+        if not wz.exists() or 'VPS_TOOLKIT_MANAGED' in wz.read_text(errors='replace')[:300]:
+            replace(wz, launcher, 0o755)
         pf = ctx.path('/usr/local/bin/pf')
         if not pf.exists():
             replace(pf, launcher.replace('run.py "$@"', 'run.py pf "$@"'), 0o755)
@@ -133,7 +136,7 @@ def install(ctx, python=sys.executable, no_wizard=False):
         elif current.is_symlink():
             current.unlink()
         raise
-    print('安装完成：vps-toolkit；已有 PF/Realm 和下载任务状态保留，新定时任务默认关闭。')
+    print('安装完成：流量伪装（快捷命令：sudo wz）；已有 PF/Realm 和下载任务状态保留，新定时任务默认关闭。')
     if not no_wizard and sys.stdin.isatty():
         from vps_toolkit.cli import main
         return main(['wizard'], ctx)

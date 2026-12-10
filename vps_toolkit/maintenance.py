@@ -40,9 +40,10 @@ def uninstall(ctx, confirmation):
         file = ctx.path('/etc/systemd/system/' + name if init == 'systemd' else '/etc/init.d/' + name)
         if file.exists() and 'Managed by vps-toolkit' in file.read_text():
             file.unlink()
-    command = ctx.path('/usr/local/bin/vps-toolkit')
-    if command.exists() and 'VPS_TOOLKIT_MANAGED' in command.read_text()[:300]:
-        command.unlink()
+    for bin_name in ('/usr/local/bin/vps-toolkit', '/usr/local/bin/wz'):
+        command = ctx.path(bin_name)
+        if command.exists() and 'VPS_TOOLKIT_MANAGED' in command.read_text(errors='replace')[:300]:
+            command.unlink()
     if init == 'systemd':
         ctx.execute(['systemctl', 'daemon-reload'])
     return {'uninstalled': '统一入口与本工具定时服务',

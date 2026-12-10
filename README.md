@@ -1,6 +1,6 @@
-# VPS Toolkit (v3.5.0)
+# 流量伪装 (v3.5.0)
 
-Linux 轻量应用服务器（阿里云 / 腾讯云等前置入口机）自用命令行工具箱，把装机后常做的三件事串成一个流程：
+Linux 轻量应用服务器（阿里云 / 腾讯云等前置入口机）自用命令行工具箱，安装后直接输入 **`sudo wz`** 即可使用，把装机后常做的三件事串成一个流程：
 
 1. **清理云厂商监控**（阿里云助手 / 安骑士 / 云监控、腾讯云 TAT / 云监控 / 云镜、`cloud-init`）
 2. **流量伪装 + 防限速**（微信官方安装包限速补下行 + CAKE 动态阶梯限速 + 晚高峰自动收紧 + 重传自保 + UDP 防突发 + 单 IP 并发保护）
@@ -37,7 +37,7 @@ sudo sh ./install.sh --offline --no-wizard
 
 ## 日常使用
 
-直接运行 `sudo vps-toolkit` 打开精简菜单（按 `0` 返回或退出）：
+安装后直接运行 **`sudo wz`**（或 `sudo vps-toolkit`）打开精简菜单，按 `0` 返回或退出：
 
 ```text
 1. ★ 一键初始化全流程（清监控 → 流量伪装+防限速 → 装 Realm 转发脚本）
@@ -68,37 +68,37 @@ sudo sh ./install.sh --offline --no-wizard
 
 ```sh
 # 重跑三步初始化向导
-sudo vps-toolkit wizard
+sudo wz wizard
 
 # 不走交互，直接按默认参数一键配置（防限速 + 微信补流）
-sudo vps-toolkit --human quickstart --replace-legacy
+sudo wz --human quickstart --replace-legacy
 
 # 查看 / 应用 / 停用防限速规则
-sudo vps-toolkit --human qos status
-sudo vps-toolkit --human qos apply
-sudo vps-toolkit --human qos disable
+sudo wz --human qos status
+sudo wz --human qos apply
+sudo wz --human qos disable
 
 # 查看补流状态 / 实时进度 / 手动 10MB 微信源实测
-sudo vps-toolkit --human traffic status
-sudo vps-toolkit traffic watch
-sudo vps-toolkit --human traffic test --mb 10 --ignore-ratio
+sudo wz --human traffic status
+sudo wz traffic watch
+sudo wz --human traffic test --mb 10 --ignore-ratio
 
 # 一键切回微信官方 6 源 / 校准重启前历史累计流量
-sudo vps-toolkit --human traffic authorize --preset wechat --replace
-sudo vps-toolkit --human traffic ratio-seed --upload-gb 50 --download-gb 120
+sudo wz --human traffic authorize --preset wechat --replace
+sudo wz --human traffic ratio-seed --upload-gb 50 --download-gb 120
 
 # 安装 Realm 转发脚本（xwPF） / 规则管理
-sudo vps-toolkit --human pf repair
-sudo vps-toolkit --human pf rule list
+sudo wz --human pf repair
+sudo wz --human pf rule list
 
 # 检测并预览卸载云厂商监控
-sudo vps-toolkit --human agent audit
-sudo vps-toolkit --human agent remove-all --dry-run
+sudo wz --human agent audit
+sudo wz --human agent remove-all --dry-run
 
 # 备份 / 更新 / 卸载
-sudo vps-toolkit --human backup create
-sudo vps-toolkit --human update
-sudo vps-toolkit --human uninstall --confirm uninstall
+sudo wz --human backup create
+sudo wz --human update
+sudo wz --human uninstall --confirm uninstall
 ```
 
 查看实时防限速状态文件和拦截计数也可以直接看：
