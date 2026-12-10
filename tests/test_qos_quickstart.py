@@ -148,6 +148,15 @@ class QosAndQuickstartTests(unittest.TestCase):
         self.assertEqual((guard2['normal_mbps'], guard2['peak_normal_mbps'], guard2['udp_limit_mbps'], guard2['conn_limit']),
                          (140, 110, 40, 180))
 
+    def test_tick_cap_bytes_fits_within_48s_window_under_jitter(self):
+        item = defaults()['traffic']
+        item.update(mbps=12.5, task_bytes=100_000_000, rate_jitter=True)
+        cap_jitter = traffic._tick_cap_bytes(item)
+        self.assertEqual(cap_jitter, int(12.5 * 125000 * 26))
+        self.assertLess(cap_jitter, 50_000_000)
+        item['rate_jitter'] = False
+        self.assertEqual(traffic._tick_cap_bytes(item), int(12.5 * 125000 * 38))
+
 
 if __name__ == '__main__':
     unittest.main()

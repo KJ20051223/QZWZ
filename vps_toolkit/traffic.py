@@ -489,6 +489,12 @@ def set_control(ctx, action):
                                            'stop': active.get('id') if action == 'stop' else None})
 
 
+def _tick_cap_bytes(item):
+    # Fit safely inside the 48s per-minute tick window even at the lower jitter bound.
+    safe_seconds = 26 if item.get('rate_jitter', True) else 38
+    return min(item['task_bytes'], max(1, int(effective_rate(item) * 125000 * safe_seconds)))
+
+
 def tick(ctx, at=None):
     from .downloader import cooldown_state
     item = validate(configuration(ctx)['traffic'])
@@ -523,7 +529,7 @@ def tick(ctx, at=None):
             plan = read_json(plan_path, {})
             if not inside or (fixed and minute not in fixed) or plan.get('last_follow') == minute:
                 return {'skipped': True, 'reason': 'window_or_already_checked'}
-            size = min(room, item['task_bytes'], max(1, int(effective_rate(item) * 125000 * 40)))
+            size = min(room, _tick_cap_bytes(item))
             write_json(plan_path, {'last_follow': minute})
         else:
             size = plan_random(ctx, item, at, directory, data, room, plan_path, plan, config_hash)
@@ -544,7 +550,8 @@ def plan_random(ctx, item, at, directory, data, room, plan_path, plan, config_ha
         start, end = [int(v[:2]) * 60 + int(v[3:]) for v in item['window']]
         candidates = [n for n in range(max(minute, generated['not_before']), 1440)
                       if (start <= n <= end if start <= end else n >= start or n <= end)]
-        needed = math.ceil(room / min(item['task_bytes'], effective_rate(item) * 125000 * 40))
+        tick_cap = _tick_cap_bytes(item)
+        needed = math.ceil(room / tick_cap)
         candidates = sorted(engine.weighted_minutes(legacy, candidates, min(len(candidates), needed), engine.random.SystemRandom()))
         if item['times']:
             candidates = sorted({int(t[:2]) * 60 + int(t[3:]) for t in item['times']
@@ -557,7 +564,7 @@ def plan_random(ctx, item, at, directory, data, room, plan_path, plan, config_ha
         available = {n for n in range(max(minute, plan['not_before']), 1440)
                      if (start <= n <= end if start <= end else n >= start or n <= end)}
         planned = set(plan['minutes'])
-        needed = min(len(available), math.ceil(room / min(item['task_bytes'], effective_rate(item) * 125000 * 40)))
+        needed = min(len(available), math.ceil(room / _tick_cap_bytes(item)))
         extra = needed - len(planned & available)
         if extra > 0:
             planned.update(engine.weighted_minutes(legacy, sorted(available - planned), extra, engine.random.SystemRandom()))
@@ -566,7 +573,7 @@ def plan_random(ctx, item, at, directory, data, room, plan_path, plan, config_ha
     if minute not in plan['minutes'] or plan['last_tick'] == minute:
         return None
     future = sum(n >= minute for n in plan['minutes'])
-    size = min(item['task_bytes'], math.ceil(room / max(1, future)))
+    size = min(_tick_cap_bytes(item), math.ceil(room / max(1, future)))
     plan['last_tick'] = minute
     write_json(plan_path, plan)
     return size
