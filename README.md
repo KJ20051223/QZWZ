@@ -25,11 +25,15 @@
 2. **流量伪装 + 防限速**：默认内置前置机实测推荐参数（微信官方安装包 6 源、比例 `1:2.5`、限速 `12.5 Mbps`、日兜底 `90 GB`、CAKE 非高峰 `150/100/80` + 北京时间晚高峰 `120/85/65` + 重传自保 `8%` + UDP `45M` + 单 IP `200` 并发 + BBR/ECN），支持**直接回车用默认参数**或**自己逐项自定义**；
 3. **安装 Realm 转发脚本（xwPF）**：自动通过加速源拉取安装 xwPF，装完即可直接输入 `pf` 管理端口转发。
 
-```sh
-# 国际/直连 GitHub 一键安装并进入三步向导
-curl -fL --retry 3 --connect-timeout 10 https://raw.githubusercontent.com/KJ20051223/vps-toolkit/main/install.sh -o install-vps-toolkit.sh && sudo sh install-vps-toolkit.sh
+**国际 / 直连 GitHub 一键安装并进入三步向导：**
 
-# 国内服务器（直连 GitHub 慢时可用 gh-proxy 加速）
+```sh
+curl -fL --retry 3 --connect-timeout 10 https://raw.githubusercontent.com/KJ20051223/vps-toolkit/main/install.sh -o install-vps-toolkit.sh && sudo sh install-vps-toolkit.sh
+```
+
+**国内服务器（直连 GitHub 慢时使用 `gh-proxy` 加速）：**
+
+```sh
 curl -fL --retry 3 --connect-timeout 10 https://gh-proxy.org/https://raw.githubusercontent.com/KJ20051223/vps-toolkit/main/install.sh -o install-vps-toolkit.sh && sudo sh install-vps-toolkit.sh
 ```
 
