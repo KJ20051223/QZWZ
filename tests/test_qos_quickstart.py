@@ -50,6 +50,8 @@ class QosAndQuickstartTests(unittest.TestCase):
             qos.validate({'peak_start': '25:00'})
         with self.assertRaises(cli.Error):
             qos.validate({'retrans_trigger_pct': 5.0, 'retrans_clear_pct': 6.0})
+        with self.assertRaises(cli.Error):
+            qos.validate({'conn_soft_max': 36, 'conn_target': 36})
 
     def test_qos_apply_writes_exact_server_rules_and_disable_cleans_up(self):
         res = qos.apply(self.ctx)
@@ -69,6 +71,11 @@ class QosAndQuickstartTests(unittest.TestCase):
         sysctl_text = self.ctx.path('/etc/sysctl.d/99-z-antithrottle.conf').read_text(encoding='utf-8')
         self.assertIn('net.ipv4.tcp_pacing_ss_ratio = 120', sysctl_text)
         self.assertIn('net.ipv4.tcp_ecn = 1', sysctl_text)
+        tcpfit_text = self.ctx.path('/etc/sysctl.d/99-tcpfit.conf').read_text(encoding='utf-8')
+        self.assertIn('net.ipv4.tcp_fin_timeout = 10', tcpfit_text)
+        self.assertIn('net.ipv4.tcp_keepalive_time = 120', tcpfit_text)
+        self.assertTrue(guard_cfg['conn_guard_enabled'])
+        self.assertEqual((guard_cfg['conn_soft_max'], guard_cfg['conn_target'], guard_cfg['conn_idle_sec']), (46, 36, 30))
         dropin = self.ctx.path('/etc/systemd/system/realm.service.d/10-tuning.conf').read_text(encoding='utf-8')
         self.assertIn('LimitNOFILE=1048576', dropin)
 
@@ -135,7 +142,7 @@ class QosAndQuickstartTests(unittest.TestCase):
 
         # Flow B: step1=n (skip immediately), step2=y -> default=n -> custom inputs (+enter), step3=n (skip immediately)
         out2 = io.StringIO()
-        custom_answers = iter(['n', 'y', 'n', '1:3', '10', '60', '140', '90', '70', '110', '80', '60', '40', '180', '', 'n'])
+        custom_answers = iter(['n', 'y', 'n', '1:3', '10', '60', '140', '90', '70', '110', '80', '60', '40', '180', '44', '32', '', 'n'])
         with patch('sys.stdout', out2), patch('builtins.input', side_effect=lambda _: next(custom_answers)), \
                 patch.object(forwarder, 'repair') as pf_mock2:
             rc2 = cli.main(['wizard'], self.ctx)
@@ -147,6 +154,7 @@ class QosAndQuickstartTests(unittest.TestCase):
         guard2 = read_json(self.ctx.path('/etc/qos-guard.json'))
         self.assertEqual((guard2['normal_mbps'], guard2['peak_normal_mbps'], guard2['udp_limit_mbps'], guard2['conn_limit']),
                          (140, 110, 40, 180))
+        self.assertEqual((guard2['conn_soft_max'], guard2['conn_target']), (44, 32))
 
     def test_tick_cap_bytes_fits_within_48s_window_under_jitter(self):
         item = defaults()['traffic']
@@ -156,6 +164,31 @@ class QosAndQuickstartTests(unittest.TestCase):
         self.assertLess(cap_jitter, 50_000_000)
         item['rate_jitter'] = False
         self.assertEqual(traffic._tick_cap_bytes(item), int(12.5 * 125000 * 38))
+
+    def test_conn_guard_reaps_only_old_idle_non_ssh_tcp(self):
+        import importlib.util
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location(
+            'qos_guard_asset',
+            Path(__file__).resolve().parents[1] / 'vps_toolkit' / 'assets' / 'qos-guard.py',
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sample = (
+            '0 0 127.0.0.1:9000 127.0.0.1:51000\n\t lastsnd:90000 lastrcv:90000\n'
+            '0 0 10.0.0.2:22 1.2.3.4:51001\n\t lastsnd:90000 lastrcv:90000\n'
+            '0 0 10.0.0.2:24785 1.2.3.4:51002\n\t lastsnd:5000 lastrcv:4000\n'
+            '0 0 10.0.0.2:24785 1.2.3.4:51003\n\t lastsnd:45000 lastrcv:42000\n'
+            '0 0 10.0.0.2:24785 1.2.3.4:51004\n\t lastsnd:80000 lastrcv:75000\n'
+        )
+        killed = []
+        with patch.object(mod.subprocess, 'check_output', return_value=sample), \
+                patch.object(mod.subprocess, 'run', side_effect=lambda cmd, **kw: (killed.append(cmd), subprocess.CompletedProcess(cmd, 0))[1]):
+            remaining, reaped = mod.run_conn_guard({'conn_guard_enabled': True, 'conn_soft_max': 2, 'conn_target': 2, 'conn_idle_sec': 30})
+        self.assertEqual((remaining, reaped), (2, 2))
+        self.assertEqual(len(killed), 2)
+        self.assertIn(':51004', killed[0])
+        self.assertIn(':51003', killed[1])
 
 
 if __name__ == '__main__':

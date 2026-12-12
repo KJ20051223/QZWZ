@@ -314,17 +314,21 @@ def render_qos(value):
         cfg.get('peak_normal_mbps'), cfg.get('peak_step1_mbps'), cfg.get('peak_step2_mbps')) if cfg.get('peak_enabled') else '晚高峰关闭'
     row('阶梯限速', '非高峰 {}/{}/{}M · {} · rtt {}ms'.format(
         cfg.get('normal_mbps'), cfg.get('step1_mbps'), cfg.get('step2_mbps'), peak_txt, cfg.get('cake_rtt_ms', 50)))
-    row('防护阈值', 'UDP {}M · 单IP {} 并发 · 重传自保 {}%'.format(
+    row('防护阈值', 'UDP {}M · 单IP {} 硬上限 · 重传自保 {}%'.format(
         cfg.get('udp_limit_mbps'), cfg.get('conn_limit'), cfg.get('retrans_trigger_pct')))
+    conn_txt = '开启（TCP > {} 时清理空闲 ≥{}s 至 {}）'.format(
+        cfg.get('conn_soft_max', 46), cfg.get('conn_idle_sec', 30), cfg.get('conn_target', 36)) if cfg.get('conn_guard_enabled', True) else '关闭'
+    row('连接管控', conn_txt)
     if 'web_tls_clean' in value:
         row('80/443 监听', '无（安全）' if value['web_tls_clean'] else '发现监听，请核查！')
     if value.get('services'):
         row('服务状态', ' | '.join('{}:{}'.format(k.replace('.service', ''), v) for k, v in value['services'].items()))
     live = value.get('live_guard')
     if isinstance(live, dict):
-        row('当前实时', '{}/{} ({}M) · 60s 出站 {}M / 入站 {}M · 30s 重传 {}%'.format(
+        row('当前实时', '{}/{} ({}M) · 60s 出站 {}M / 入站 {}M · 30s 重传 {}% · TCP {} (已清理 {})'.format(
             live.get('profile'), live.get('tier'), live.get('egress_cap_mbps'),
-            live.get('tx_60s_mbps'), live.get('rx_60s_mbps'), live.get('retrans_30s_pct')))
+            live.get('tx_60s_mbps'), live.get('rx_60s_mbps'), live.get('retrans_30s_pct'),
+            live.get('tcp_established', '-'), live.get('conn_trimmed_total', 0)))
 
 
 def render_quickstart(value):

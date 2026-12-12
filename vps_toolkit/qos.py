@@ -33,7 +33,8 @@ def validate(raw=None):
     for key in ('normal_mbps', 'step1_mbps', 'step2_mbps', 'peak_normal_mbps', 'peak_step1_mbps',
                 'peak_step2_mbps', 'cake_rtt_ms', 'udp_limit_mbps', 'udp_burst_kbytes',
                 'conn_limit', 'syn_rate', 'syn_burst', 'step1_min_hold_sec', 'step2_min_hold_sec',
-                'retrans_window_sec', 'retrans_min_outsegs', 'retrans_trigger_hold_sec'):
+                'retrans_window_sec', 'retrans_min_outsegs', 'retrans_trigger_hold_sec',
+                'conn_soft_max', 'conn_target', 'conn_idle_sec', 'conn_check_interval_sec'):
         value = cfg.get(key)
         if type(value) is not int or value <= 0:
             raise Error('防限速参数 {} 须为正整数'.format(key))
@@ -44,9 +45,11 @@ def validate(raw=None):
     for key in ('peak_start', 'peak_end'):
         if not isinstance(cfg.get(key), str) or not HHMM_RE.match(cfg[key]):
             raise Error('晚高峰时间 {} 须为 HH:MM 格式'.format(key))
-    for key in ('peak_enabled', 'retrans_enabled'):
+    for key in ('peak_enabled', 'retrans_enabled', 'conn_guard_enabled'):
         if type(cfg.get(key)) is not bool:
             raise Error('{} 须为布尔值'.format(key))
+    if cfg['conn_target'] >= cfg['conn_soft_max']:
+        raise Error('空闲连接回收目标 conn_target 须小于触发上限 conn_soft_max')
     for key in ('retrans_trigger_pct', 'retrans_clear_pct', 'retrans_min_tx_15s_mbps'):
         value = cfg.get(key)
         if type(value) not in (int, float) or not math.isfinite(value) or value < 0:

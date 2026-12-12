@@ -91,6 +91,8 @@ def run_quickstart(ctx, options=None):
     qos_overrides = {
         k: opts[k] for k in DEFAULT_QOS if k in opts and opts[k] is not None
     }
+    if opts.get('no_conn_guard'):
+        qos_overrides['conn_guard_enabled'] = False
     qos_plan = qos.apply(
         ctx,
         overrides=qos_overrides or None,

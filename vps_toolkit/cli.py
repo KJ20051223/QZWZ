@@ -150,12 +150,14 @@ def parser(human=False):
     qos_sub.add_parser('disable')
     qa = qos_sub.add_parser('apply')
     for flag in ('normal-mbps', 'step1-mbps', 'step2-mbps', 'peak-normal-mbps', 'peak-step1-mbps',
-                 'peak-step2-mbps', 'cake-rtt-ms', 'udp-limit-mbps', 'conn-limit', 'syn-rate'):
+                 'peak-step2-mbps', 'cake-rtt-ms', 'udp-limit-mbps', 'conn-limit', 'syn-rate',
+                 'conn-soft-max', 'conn-target', 'conn-idle-sec'):
         qa.add_argument('--' + flag, type=int)
     qa.add_argument('--peak-start')
     qa.add_argument('--peak-end')
     qa.add_argument('--no-peak', action='store_true')
     qa.add_argument('--no-retrans', action='store_true')
+    qa.add_argument('--no-conn-guard', action='store_true')
     qa.add_argument('--no-shield', action='store_true')
     qa.add_argument('--no-sysctl', action='store_true')
     qa.add_argument('--no-realm-tuning', action='store_true')
@@ -164,8 +166,10 @@ def parser(human=False):
     for flag in ('mbps', 'daily-gb', 'monthly-gb'):
         qs.add_argument('--' + flag, type=float)
     for flag in ('max-concurrency', 'normal-mbps', 'step1-mbps', 'step2-mbps',
-                 'peak-normal-mbps', 'peak-step1-mbps', 'peak-step2-mbps', 'udp-limit-mbps', 'conn-limit'):
+                 'peak-normal-mbps', 'peak-step1-mbps', 'peak-step2-mbps', 'udp-limit-mbps', 'conn-limit',
+                 'conn-soft-max', 'conn-target', 'conn-idle-sec'):
         qs.add_argument('--' + flag, type=int)
+    qs.add_argument('--no-conn-guard', action='store_true')
     qs.add_argument('--ratio')
     qs.add_argument('--ratio-schedule', choices=['follow', 'random'])
     qs.add_argument('--ratio-interface')
@@ -427,6 +431,7 @@ def dispatch(ctx, args):
             key: getattr(args, key, None)
             for key in ('normal_mbps', 'step1_mbps', 'step2_mbps', 'peak_normal_mbps', 'peak_step1_mbps',
                         'peak_step2_mbps', 'cake_rtt_ms', 'udp_limit_mbps', 'conn_limit', 'syn_rate',
+                        'conn_soft_max', 'conn_target', 'conn_idle_sec',
                         'peak_start', 'peak_end')
             if getattr(args, key, None) is not None
         }
@@ -434,6 +439,8 @@ def dispatch(ctx, args):
             overrides['peak_enabled'] = False
         if getattr(args, 'no_retrans', False):
             overrides['retrans_enabled'] = False
+        if getattr(args, 'no_conn_guard', False):
+            overrides['conn_guard_enabled'] = False
         return qos_mod.apply(ctx, overrides=overrides or None,
                              enable_shield=not getattr(args, 'no_shield', False),
                              enable_sysctl=not getattr(args, 'no_sysctl', False),

@@ -40,6 +40,11 @@ DEFAULT_QOS = {
     'conn_limit': 200,
     'syn_rate': 120,
     'syn_burst': 240,
+    'conn_guard_enabled': True,
+    'conn_soft_max': 46,
+    'conn_target': 36,
+    'conn_idle_sec': 30,
+    'conn_check_interval_sec': 15,
 }
 
 
@@ -238,8 +243,10 @@ net.ipv4.tcp_timestamps = 1
 net.ipv4.tcp_fastopen = 3
 net.ipv4.tcp_syncookies = 1
 net.ipv4.tcp_tw_reuse = 1
-net.ipv4.tcp_fin_timeout = 15
-net.ipv4.tcp_keepalive_time = 600
+net.ipv4.tcp_fin_timeout = 10
+net.ipv4.tcp_keepalive_time = 120
+net.ipv4.tcp_keepalive_intvl = 30
+net.ipv4.tcp_keepalive_probes = 3
 net.ipv4.ip_local_port_range = 1024 65535
 vm.min_free_kbytes = 32768
 fs.file-max = 1000000
@@ -261,7 +268,10 @@ def render_antithrottle_sysctl(include_conntrack=True):
     if include_conntrack:
         lines += [
             'net.netfilter.nf_conntrack_max = 262144',
-            'net.netfilter.nf_conntrack_tcp_timeout_established = 1800',
+            'net.netfilter.nf_conntrack_tcp_timeout_established = 600',
+            'net.netfilter.nf_conntrack_tcp_timeout_time_wait = 10',
+            'net.netfilter.nf_conntrack_tcp_timeout_close_wait = 15',
+            'net.netfilter.nf_conntrack_tcp_timeout_fin_wait = 15',
             'net.netfilter.nf_conntrack_udp_timeout = 30',
             'net.netfilter.nf_conntrack_udp_timeout_stream = 120',
         ]

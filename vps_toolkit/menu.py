@@ -253,7 +253,9 @@ def configure_qos_custom(ctx):
         '--peak-step1-mbps', ask('晚高峰一档回落 Mbps', cfg['peak_step1_mbps']),
         '--peak-step2-mbps', ask('晚高峰二档保护 Mbps', cfg['peak_step2_mbps']),
         '--udp-limit-mbps', ask('UDP 独立防突发上限 Mbps', cfg['udp_limit_mbps']),
-        '--conn-limit', ask('单源 IP 并发 TCP 上限', cfg['conn_limit']),
+        '--conn-limit', ask('单源 IP 并发 TCP 硬上限', cfg['conn_limit']),
+        '--conn-soft-max', ask('整机空闲回收触发 TCP 上限（推荐 46）', cfg['conn_soft_max']),
+        '--conn-target', ask('空闲连接回收目标 TCP 数（推荐 36）', cfg['conn_target']),
     ])
 
 
@@ -409,10 +411,11 @@ def run_init_wizard(ctx):
         print('  • 微信官方安装包 6 源（腾讯大陆 CDN，流式丢弃不占硬盘）')
         print('  • 比例 1:2.5 · 限速 12.5 Mbps · 日兜底 90 GB · 北京时间 24h 作息曲线')
         print('  • CAKE 150/100/80 + 晚高峰(19:30-23:30) 120/85/65 + 重传自保 8%')
-        print('  • UDP 45 Mbps 防突发 + 单源 IP 200 并发 + BBR/ECN（零 Web/TLS 监听）\n')
+        print('  • 无感连接管控：空闲 ≥30s 自动回收，整机 TCP 控在 46 以下（不碰 SSH/活跃流/UDP）')
+        print('  • UDP 45 Mbps 防突发 + 单源 IP 200 硬上限 + 快速连接回收 + BBR/ECN\n')
         if ask('直接使用以上默认参数？（输 n 逐项自定义）Y/n', 'Y').lower() != 'n':
             run(ctx, ['quickstart', '--replace-legacy'])
-            done.append('✓ 流量伪装+防限速（默认参数）')
+            done.append('✓ 流量伪装+防限速+连接管控（默认参数）')
         else:
             run(ctx, [
                 'quickstart', '--replace-legacy',
@@ -426,9 +429,11 @@ def run_init_wizard(ctx):
                 '--peak-step1-mbps', ask('晚高峰一档回落 Mbps', '85'),
                 '--peak-step2-mbps', ask('晚高峰二档保护 Mbps', '65'),
                 '--udp-limit-mbps', ask('UDP 独立防突发上限 Mbps', '45'),
-                '--conn-limit', ask('单源 IP 并发 TCP 上限', '200'),
+                '--conn-limit', ask('单源 IP 并发 TCP 硬上限', '200'),
+                '--conn-soft-max', ask('整机空闲回收触发 TCP 上限', '46'),
+                '--conn-target', ask('空闲连接回收目标 TCP 数', '36'),
             ])
-            done.append('✓ 流量伪装+防限速（自定义参数）')
+            done.append('✓ 流量伪装+防限速+连接管控（自定义参数）')
         ask('\n步骤 2 完成，按回车清屏进入下一步', '')
     else:
         done.append('× 流量伪装+防限速（已跳过）')

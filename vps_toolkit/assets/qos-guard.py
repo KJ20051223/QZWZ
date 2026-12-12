@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -40,7 +41,11 @@ DEFAULTS = {
     'retrans_min_tx_15s_mbps': 8.0, 'retrans_min_outsegs': 500,
     'retrans_trigger_pct': 8.0, 'retrans_trigger_hold_sec': 15,
     'retrans_clear_pct': 3.0,
+    'conn_guard_enabled': True, 'conn_soft_max': 46,
+    'conn_target': 36, 'conn_idle_sec': 30, 'conn_check_interval_sec': 15,
 }
+
+IDLE_MS_RE = re.compile(r'\b(?:lastsnd|lastrcv):(\d+)\b')
 
 running = True
 
@@ -131,6 +136,79 @@ def ensure_cake(iface, current_mbps, base_mbps):
         log('WARN: qdisc check error: {}'.format(exc))
 
 
+def _split_endpoint(ep):
+    if ep.startswith('[') and ']:' in ep:
+        host, port = ep.rsplit(':', 1)
+        return host.strip('[]'), port
+    if ':' not in ep:
+        return ep, ''
+    return ep.rsplit(':', 1)
+
+
+def _is_loopback(ip):
+    raw = ip.lower()
+    if raw.startswith('::ffff:'):
+        raw = raw[7:]
+    return raw.startswith('127.') or raw == '::1'
+
+
+def parse_established_tcp(text):
+    conns = []
+    cur = None
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if line[0].isspace():
+            if cur is not None:
+                vals = [int(m) for m in IDLE_MS_RE.findall(line)]
+                if vals:
+                    cur['idle_ms'] = min(vals)
+            continue
+        parts = line.split()
+        if len(parts) < 4:
+            cur = None
+            continue
+        lip, lport = _split_endpoint(parts[2])
+        pip, pport = _split_endpoint(parts[3])
+        if _is_loopback(lip) or _is_loopback(pip):
+            cur = None
+            continue
+        cur = {'lip': lip, 'lport': lport, 'pip': pip, 'pport': pport, 'idle_ms': 0}
+        conns.append(cur)
+    return conns
+
+
+def run_conn_guard(cfg):
+    try:
+        out = subprocess.check_output(['ss', '-tinH', 'state', 'established'], text=True, timeout=5)
+    except Exception:
+        return 0, 0
+    conns = parse_established_tcp(out)
+    total = len(conns)
+    soft_max = int(cfg.get('conn_soft_max', 46))
+    target = int(cfg.get('conn_target', 36))
+    idle_ms_min = int(cfg.get('conn_idle_sec', 30)) * 1000
+    if not cfg.get('conn_guard_enabled', True) or total <= soft_max:
+        return total, 0
+    cands = [c for c in conns if c['lport'] != '22' and c['pport'] != '22' and c['idle_ms'] >= idle_ms_min]
+    cands.sort(key=lambda c: c['idle_ms'], reverse=True)
+    reaped = 0
+    for item in cands[:max(0, total - target)]:
+        lfmt = '[{}]'.format(item['lip']) if ':' in item['lip'] else item['lip']
+        pfmt = '[{}]'.format(item['pip']) if ':' in item['pip'] else item['pip']
+        res = subprocess.run(
+            ['ss', '-K', 'src', lfmt, 'sport', '=', ':' + item['lport'],
+             'dst', pfmt, 'dport', '=', ':' + item['pport']],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, check=False,
+        )
+        if res.returncode == 0:
+            reaped += 1
+    if reaped > 0:
+        log('CONN GUARD: tcp {} -> {} (reaped {} idle >={}s)'.format(
+            total, max(0, total - reaped), reaped, int(cfg.get('conn_idle_sec', 30))))
+    return max(0, total - reaped), reaped
+
+
 def write_status(data):
     try:
         STATUS_DIR.mkdir(parents=True, exist_ok=True)
@@ -187,7 +265,10 @@ def main():
     retrans_alert = False
     retrans_high_since = None
     last_check = time.monotonic()
+    last_conn_check = 0.0
     last_status = 0.0
+    tcp_established = 0
+    conn_trimmed_total = 0
 
     apply_egress_rate(current_cap)
     log('Started qos-guard on {} | profile={} | active_cap={}M'.format(
@@ -281,6 +362,11 @@ def main():
         if now - last_check >= 60.0:
             ensure_cake(iface, current_cap, int(cfg['normal_mbps']))
             last_check = now
+        conn_iv = max(5.0, float(cfg.get('conn_check_interval_sec', 15)))
+        if now - last_conn_check >= conn_iv:
+            tcp_established, reaped = run_conn_guard(cfg)
+            conn_trimmed_total += reaped
+            last_conn_check = now
         if now - last_status >= 5.0:
             write_status({
                 'iface': iface, 'profile': 'peak' if peak else 'offpeak', 'tier': tier,
@@ -291,6 +377,11 @@ def main():
                 'retrans_30s_outsegs': win_out, 'retrans_alert': retrans_alert,
                 'retrans_alerts_total': retrans_alerts_total, 'hold_sec': int(now - tier_since),
                 'transitions': transitions, 'beijing_time': bj_str,
+                'conn_guard_enabled': bool(cfg.get('conn_guard_enabled', True)),
+                'tcp_established': tcp_established,
+                'conn_soft_max': int(cfg.get('conn_soft_max', 46)),
+                'conn_target': int(cfg.get('conn_target', 36)),
+                'conn_trimmed_total': conn_trimmed_total,
             })
             last_status = now
 
