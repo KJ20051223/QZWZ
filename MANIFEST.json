@@ -21,7 +21,7 @@
   "vps_toolkit/cli.py": "39d407eaff966cd9c0accc9f94c11513dae40549044fc1e41831eb28df05ca03",
   "vps_toolkit/core.py": "cc19ab17c434adbc0e1b7b5bf6226db1811b66616ef94a18fb772c40e473dbc1",
   "vps_toolkit/downloader.py": "0bef02c4a21a8c2af22d886da3b427bbab756b430fdc50fbc1a5c6bb35ddf07d",
-  "vps_toolkit/forwarder.py": "68a7ad8ba5593289dd28c0a71359d3190375730cbb7e6a7e485f09767dcca452",
+  "vps_toolkit/forwarder.py": "55d3e93d94e8ae4590e97a458493d36e4712edc3ab0d9dc6d367199931d064f5",
   "vps_toolkit/health.py": "35662a61af7d2960c72733bc97edf53da75d81f8d75af9f8f06d34a0a143994a",
   "vps_toolkit/maintenance.py": "3bf79b4496d4d4970b2e9602d33f7d64d034fc95e4e7caadbe8e56a4de4fb5ac",
   "vps_toolkit/menu.py": "cbae5d46cd676b7ac1c4e3840096c6a2da375f2771df586833b396c3c160f656",

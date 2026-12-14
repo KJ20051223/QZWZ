@@ -13,35 +13,114 @@ from .platform import detect, service
 
 
 XWPF_BASE = 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main'
-XWPF_REPAIR_SCRIPT = r'''set -e
-
-# 1. 设置加速源
-BASE="https://v4.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main"
-
-# 2. 下载主脚本
-mkdir -p /tmp/xwpf-install
-curl -fL --retry 5 --retry-all-errors \
-  --connect-timeout 10 --max-time 120 \
-  "$BASE/xwPF.sh" -o /tmp/xwpf-install/xwPF.sh
-
-# 3. 检查下载内容
-test -s /tmp/xwpf-install/xwPF.sh
-grep -q 'REPO_RAW_URL=' /tmp/xwpf-install/xwPF.sh
-
-# 4. 自动替换仓库地址为加速源
-sed -i \
-  "s#^REPO_RAW_URL=.*#REPO_RAW_URL=\"https://v4.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main\"#" \
-  /tmp/xwpf-install/xwPF.sh
-
-# 5. 检查替换结果
-grep '^REPO_RAW_URL=' /tmp/xwpf-install/xwPF.sh
-
-# 6. Bash 语法检查
-bash -n /tmp/xwpf-install/xwPF.sh
-
-# 7. 执行安装
-bash /tmp/xwpf-install/xwPF.sh install
+XWPF_REALM_MIRROR_PATCH = r'''
+# === QZWZ_GH_PROXY_PATCH_START ===
+download_from_sources() {
+    local url="$1" target="$2"
+    local tmp_dir tmp try_url
+    local -a candidates=()
+    case "$url" in
+        https://github.com/*|https://raw.githubusercontent.com/*)
+            candidates=(
+                "https://v4.gh-proxy.org/${url}"
+                "https://gh-proxy.org/${url}"
+                "$url"
+            )
+            ;;
+        *)
+            candidates=("$url")
+            ;;
+    esac
+    tmp_dir=$(mktemp -d "${target}.download.XXXXXX") || return 1
+    tmp="$tmp_dir/file"
+    for try_url in "${candidates[@]}"; do
+        rm -f -- "$tmp"
+        if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 "$try_url" -o "$tmp" && [ -s "$tmp" ]; then
+            case "$url:$target" in
+                *.tar.gz*|*.tgz*)
+                    if ! tar -tzf "$tmp" >/dev/null 2>&1; then
+                        echo -e "${YELLOW}⚠ 压缩包校验失败，切换备用源: ${try_url}${NC}" >&2
+                        continue
+                    fi
+                    ;;
+                *)
+                    if head -c 256 "$tmp" 2>/dev/null | grep -qiE '<!doctype html|<html'; then
+                        echo -e "${YELLOW}⚠ 返回内容异常，切换备用源: ${try_url}${NC}" >&2
+                        continue
+                    fi
+                    ;;
+            esac
+            if mv -fT -- "$tmp" "$target" 2>/dev/null || mv -f -- "$tmp" "$target"; then
+                rmdir "$tmp_dir" 2>/dev/null || true
+                echo -e "${GREEN}✓ 下载成功${NC}" >&2
+                return 0
+            fi
+        fi
+        echo -e "${YELLOW}⚠ 下载源失败，切换备用源: ${try_url}${NC}" >&2
+    done
+    rm -f -- "$tmp"
+    rmdir "$tmp_dir" 2>/dev/null || true
+    echo -e "${RED}✗ 下载失败${NC}" >&2
+    return 1
+}
+# === QZWZ_GH_PROXY_PATCH_END ===
 '''
+XWPF_REPAIR_SCRIPT = (r'''set -e
+
+# 1. 设置加速源（主源 + 备用源）
+PROXY_BACKUP="https://gh-proxy.org"
+RAW_UPSTREAM="https://raw.githubusercontent.com/zywe03/realm-xwPF/main"
+BASE_PRIMARY="https://v4.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main"
+
+# 2. 下载主脚本（主源失败自动回退备用加速源与直连）
+mkdir -p /tmp/xwpf-install
+BASE=""
+for candidate in "$BASE_PRIMARY" "${PROXY_BACKUP}/${RAW_UPSTREAM}" "$RAW_UPSTREAM"; do
+  if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
+       "$candidate/xwPF.sh" -o /tmp/xwpf-install/xwPF.sh && \
+     test -s /tmp/xwpf-install/xwPF.sh && grep -q 'REPO_RAW_URL=' /tmp/xwpf-install/xwPF.sh; then
+    BASE="$candidate"
+    break
+  fi
+done
+test -n "$BASE"
+
+# 3. 写入持久化加速补丁（_bootstrap 拉取 xwPF.sh 与 lib/realm.sh 后自动应用）
+cat > /tmp/xwpf-install/apply-mirror.sh <<'QZWZ_MIRROR_HELPER'
+#!/bin/bash
+set -e
+BASE="${1:-https://v4.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main}"
+
+if [ -f /usr/local/bin/xwPF.sh ]; then
+  sed -i "s#^REPO_RAW_URL=.*#REPO_RAW_URL=\"${BASE}\"#" /usr/local/bin/xwPF.sh
+fi
+
+if [ -f /usr/local/bin/lib/realm.sh ]; then
+  sed -i '/^# === QZWZ_GH_PROXY_PATCH_START ===$/,/^# === QZWZ_GH_PROXY_PATCH_END ===$/d' /usr/local/bin/lib/realm.sh
+  sed -i "s#\"https://raw.githubusercontent.com/zywe03/realm-xwPF/main/lib/core.sh\"#\"${BASE}/lib/core.sh\"#g" /usr/local/bin/lib/realm.sh
+  cat >> /usr/local/bin/lib/realm.sh <<'QZWZ_REALM_PATCH'
+
+__QZWZ_REALM_PATCH__
+QZWZ_REALM_PATCH
+  bash -n /usr/local/bin/lib/realm.sh
+fi
+QZWZ_MIRROR_HELPER
+chmod +x /tmp/xwpf-install/apply-mirror.sh
+
+# 4. 替换仓库地址并在 _bootstrap 后自动应用 lib/realm.sh 加速与长超时补丁
+sed -i "s#^REPO_RAW_URL=.*#REPO_RAW_URL=\"${BASE}\"#" /tmp/xwpf-install/xwPF.sh
+if grep -q '_bootstrap || exit 1' /tmp/xwpf-install/xwPF.sh; then
+  sed -i "s#_bootstrap || exit 1#_bootstrap || exit 1; bash /tmp/xwpf-install/apply-mirror.sh \"${BASE}\" || exit 1#" /tmp/xwpf-install/xwPF.sh
+fi
+
+# 5. 检查替换结果与 Bash 语法
+grep '^REPO_RAW_URL=' /tmp/xwpf-install/xwPF.sh
+bash -n /tmp/xwpf-install/xwPF.sh
+bash -n /tmp/xwpf-install/apply-mirror.sh
+
+# 6. 执行安装
+bash /tmp/xwpf-install/xwPF.sh install
+''').replace('__QZWZ_REALM_PATCH__', XWPF_REALM_MIRROR_PATCH.strip())
 
 
 def repair(ctx, interactive=False):

@@ -388,6 +388,15 @@ class ToolkitTests(unittest.TestCase):
         self.assertIn('https://v4.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main',
                       forwarder.XWPF_REPAIR_SCRIPT)
         self.assertIn('bash /tmp/xwpf-install/xwPF.sh install', forwarder.XWPF_REPAIR_SCRIPT)
+        self.assertIn('download_from_sources()', forwarder.XWPF_REPAIR_SCRIPT)
+        self.assertIn('https://gh-proxy.org/${url}', forwarder.XWPF_REPAIR_SCRIPT)
+        self.assertIn('--max-time 180', forwarder.XWPF_REPAIR_SCRIPT)
+        self.assertIn('tar -tzf "$tmp"', forwarder.XWPF_REPAIR_SCRIPT)
+        self.assertNotIn('__QZWZ_REALM_PATCH__', forwarder.XWPF_REPAIR_SCRIPT)
+        bash = shutil.which('bash')
+        if bash and os.name == 'posix':
+            self.assertEqual(subprocess.run([bash, '-n'], input=forwarder.XWPF_REPAIR_SCRIPT,
+                                            text=True, check=False).returncode, 0)
         atomic(shortcut, '#!/bin/sh\n# VPS_TOOLKIT_MANAGED\n', 0o755)
         def fail_bash(argv, **kwargs):
             if argv[0] == 'bash':
