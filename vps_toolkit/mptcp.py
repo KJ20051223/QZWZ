@@ -131,7 +131,7 @@ def apply(ctx, target_ip, port_maps, enable_cve_shield=True, dry_run=False):
         run(['systemctl', 'daemon-reload'], check=False)
         service(ctx, SERVICE_NAME, 'enable', check=False)
         service(ctx, SERVICE_NAME, 'restart', check=True)
-    ctx.log('mptcp.apply', target_ip=target, ports=[m['listen'] for m in maps])
+    ctx.event('mptcp.apply', target_ip=target, ports=[m['listen'] for m in maps])
     result = status(ctx)
     result['action'] = 'apply'
     return result
@@ -152,7 +152,7 @@ def disable(ctx, dry_run=False):
             fp.unlink()
     if detect(ctx)['init'] == 'systemd':
         run(['systemctl', 'daemon-reload'], check=False)
-    ctx.log('mptcp.disable')
+    ctx.event('mptcp.disable')
     return {
         'mptcp_view': True,
         'action': 'disable',
