@@ -126,9 +126,9 @@ class QosAndQuickstartTests(unittest.TestCase):
 
     def test_wizard_three_step_default_and_custom_flows(self):
         from vps_toolkit import forwarder
-        # Flow A: step1=y (+enter), step2=y -> default=y (+enter), step3=y (+enter)
+        # Flow A: step1=y (+enter), step2=y -> default=y (+enter), step3=y (+enter), step4=n
         out = io.StringIO()
-        answers = iter(['y', '', 'y', 'y', '', 'y', ''])
+        answers = iter(['y', '', 'y', 'y', '', 'y', '', 'n'])
         with patch('sys.stdout', out), patch('builtins.input', side_effect=lambda _: next(answers)), \
                 patch.object(forwarder, 'repair', return_value={'applied': True, 'note': 'pf ok'}) as pf_mock:
             rc = cli.main(['wizard'], self.ctx)
@@ -140,9 +140,9 @@ class QosAndQuickstartTests(unittest.TestCase):
         self.assertEqual(cfg['traffic']['mbps'], 12.5)
         self.assertEqual(read_json(self.ctx.path('/etc/qos-guard.json'))['normal_mbps'], 150)
 
-        # Flow B: step1=n (skip immediately), step2=y -> default=n -> custom inputs (+enter), step3=n (skip immediately)
+        # Flow B: step1=n, step2=y -> default=n -> custom inputs (+enter), step3=n, step4=n
         out2 = io.StringIO()
-        custom_answers = iter(['n', 'y', 'n', '1:3', '10', '60', '140', '90', '70', '110', '80', '60', '40', '180', '44', '32', '', 'n'])
+        custom_answers = iter(['n', 'y', 'n', '1:3', '10', '60', '140', '90', '70', '110', '80', '60', '40', '180', '44', '32', '', 'n', 'n'])
         with patch('sys.stdout', out2), patch('builtins.input', side_effect=lambda _: next(custom_answers)), \
                 patch.object(forwarder, 'repair') as pf_mock2:
             rc2 = cli.main(['wizard'], self.ctx)
@@ -177,9 +177,9 @@ class QosAndQuickstartTests(unittest.TestCase):
         sample = (
             '0 0 127.0.0.1:9000 127.0.0.1:51000\n\t lastsnd:90000 lastrcv:90000\n'
             '0 0 10.0.0.2:22 1.2.3.4:51001\n\t lastsnd:90000 lastrcv:90000\n'
-            '0 0 10.0.0.2:24785 1.2.3.4:51002\n\t lastsnd:5000 lastrcv:4000\n'
-            '0 0 10.0.0.2:24785 1.2.3.4:51003\n\t lastsnd:45000 lastrcv:42000\n'
-            '0 0 10.0.0.2:24785 1.2.3.4:51004\n\t lastsnd:80000 lastrcv:75000\n'
+            '0 0 10.0.0.2:18080 1.2.3.4:51002\n\t lastsnd:5000 lastrcv:4000\n'
+            '0 0 10.0.0.2:18080 1.2.3.4:51003\n\t lastsnd:45000 lastrcv:42000\n'
+            '0 0 10.0.0.2:18080 1.2.3.4:51004\n\t lastsnd:80000 lastrcv:75000\n'
         )
         killed = []
         with patch.object(mod.subprocess, 'check_output', return_value=sample), \

@@ -345,6 +345,26 @@ def render_quickstart(value):
         row('配置备份', value['backup'].get('archive'))
 
 
+def render_mptcp(value):
+    section('内核 L4 MPTCP / UDP 转发')
+    if value.get('action') == 'disable':
+        row('状态', value.get('note') or '已停用本机 MPTCP 转发')
+        return
+    if value.get('dry_run'):
+        row('状态', '仅预览（未写入）')
+        row('下游目标', value.get('settings', {}).get('target_ip'))
+        for m in value.get('settings', {}).get('port_maps', []):
+            row('端口映射', '{} → {} ({})'.format(m['listen'], m['remote'], m.get('label', '')))
+        return
+    row('运行状态', '已启用' if value.get('active') else '未启用')
+    row('开机服务', '{} · IP 转发 {}'.format(value.get('service'), '开启' if value.get('ip_forward') else '关闭'))
+    cve = value.get('cve_shield')
+    row('IP-Options 防护', '已启用（已拦截 {} 包）'.format(cve['packets']) if isinstance(cve, dict) else '未加载')
+    for r in value.get('rules') or []:
+        row('{} :{}'.format(r['proto'].upper(), r['listen']),
+            '→ {}  ({} 包 / {})'.format(r['remote'], r['packets'], size(r['bytes'])))
+
+
 def render(value, args=None):
     if value is None:
         return
@@ -354,6 +374,8 @@ def render(value, args=None):
     module = getattr(args, 'module', None)
     if value.get('progress_view'):
         render_progress(value)
+    elif value.get('mptcp_view'):
+        render_mptcp(value)
     elif value.get('quickstart_view'):
         render_quickstart(value)
     elif value.get('qos_view') or value.get('qos_action'):

@@ -13,6 +13,8 @@ from vps_toolkit import __version__
 source = Path(__file__).resolve().parent
 outputs = source.parent.parent / 'outputs'
 repo = outputs / 'vps-toolkit'
+if repo.exists():
+    shutil.rmtree(repo)
 repo.mkdir(parents=True, exist_ok=True)
 for path in source.rglob('*'):
     if path.is_file() and '__pycache__' not in path.parts and '.git' not in path.parts and path.suffix != '.pyc':

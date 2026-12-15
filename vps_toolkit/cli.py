@@ -184,6 +184,15 @@ def parser(human=False):
     qs.add_argument('--no-sysctl', action='store_true')
     qs.add_argument('--no-realm-tuning', action='store_true')
     qs.add_argument('--dry-run', action='store_true')
+    mp = sub.add_parser('mptcp', help='内核 L4 MPTCP/UDP 透传转发与 IP-Options 防护').add_subparsers(dest='action', required=True)
+    mp.add_parser('status')
+    mpd = mp.add_parser('disable')
+    mpd.add_argument('--dry-run', action='store_true')
+    mpa = mp.add_parser('apply')
+    mpa.add_argument('--target', required=True, help='下游目标 IPv4 地址')
+    mpa.add_argument('--map', dest='port_maps', action='append', required=True, help='端口映射 本地:远端[:标签]，可重复')
+    mpa.add_argument('--no-cve-shield', action='store_true')
+    mpa.add_argument('--dry-run', action='store_true')
     return p
 
 
@@ -456,6 +465,15 @@ def dispatch(ctx, args):
         opts = {k: getattr(args, k, None) for k in vars(args)
                 if k not in ('module', 'human', 'root')}
         return qs_mod.run_quickstart(ctx, opts)
+    if args.module == 'mptcp':
+        from . import mptcp as mp_mod
+        if args.action == 'status':
+            return mp_mod.status(ctx)
+        if args.action == 'disable':
+            return mp_mod.disable(ctx, dry_run=getattr(args, 'dry_run', False))
+        return mp_mod.apply(ctx, args.target, port_maps=args.port_maps,
+                            enable_cve_shield=not getattr(args, 'no_cve_shield', False),
+                            dry_run=getattr(args, 'dry_run', False))
     if args.module == 'wizard':
         return wizard(ctx)
     return menu(ctx)

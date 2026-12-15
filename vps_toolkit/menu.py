@@ -200,12 +200,13 @@ def pf_status_logs(ctx):
 
 
 def pf_menu(ctx):
-    submenu(ctx, 'Realm 端口转发', [
+    submenu(ctx, 'Realm / MPTCP 端口转发', [
         ('1', '安装 / 修复 Realm 转发脚本（xwPF）', lambda: run(ctx, ['pf', 'repair'])),
         ('2', '查看转发规则', lambda: run(ctx, ['pf', 'rule', 'list'])),
         ('3', '添加 / 修改 / 删除规则', lambda: pf_rule_action(ctx)),
         ('4', '查看服务状态与日志', lambda: pf_status_logs(ctx)),
         ('5', '重启 Realm 服务', lambda: run(ctx, ['pf', 'service', 'restart'])),
+        ('6', 'MPTCP 内核 L4 转发（部署 / 状态 / 退机清理）', lambda: mptcp_menu(ctx) or False),
     ])
 
 
@@ -438,20 +439,65 @@ def run_init_wizard(ctx):
     else:
         done.append('× 流量伪装+防限速（已跳过）')
 
-    # ── 步骤 3/3：安装 Realm 转发脚本 ──
-    screen('一键初始化 · 步骤 3/3（安装 Realm 转发脚本）')
+    # ── 步骤 3/4：安装 Realm 转发脚本 ──
+    screen('一键初始化 · 步骤 3/4（安装 Realm 转发脚本）')
     if ask('是否运行安装 Realm 转发脚本（xwPF）？Y/n', 'Y').lower() != 'n':
         ctx.require_root()
         render(forwarder.repair(ctx, interactive=sys.stdin.isatty() and sys.stdout.isatty()))
         done.append('✓ 安装 Realm 转发脚本')
-        ask('\n步骤 3 完成，按回车查看总结', '')
+        ask('\n步骤 3 完成，按回车清屏进入下一步', '')
     else:
         done.append('× 安装 Realm 转发脚本（已跳过）')
+
+    # ── 步骤 4/4：内核 L4 MPTCP/UDP 转发 ──
+    screen('一键初始化 · 步骤 4/4（内核 L4 MPTCP/UDP 转发）')
+    if ask('是否配置本机内核 L4 MPTCP/UDP 转发？y/N', 'N').lower() == 'y':
+        target_ip = ask('下游目标 IPv4 地址', '')
+        raw_maps = ask('端口映射（逗号分隔，例如 20001:30001,20002:30002）', '')
+        maps = [x.strip() for x in raw_maps.split(',') if x.strip()]
+        if target_ip and maps:
+            cmd = ['mptcp', 'apply', '--target', target_ip]
+            for item in maps:
+                cmd += ['--map', item]
+            run(ctx, cmd)
+            done.append('✓ 内核 L4 MPTCP/UDP 转发')
+        else:
+            done.append('× 内核 MPTCP 转发（未填目标或映射已跳过）')
+        ask('\n步骤 4 完成，按回车查看总结', '')
+    else:
+        done.append('× 内核 MPTCP 转发（已跳过）')
 
     screen('一键初始化 · 全部完成')
     for line in done:
         print('  ' + line)
     print('\n日常输入 sudo wz 可打开精简菜单，输入 pf 可打开 Realm 转发面板。')
+
+
+def mptcp_menu(ctx):
+    def do_apply():
+        target_ip = ask('下游目标 IPv4 地址（留空取消）', '')
+        if not target_ip:
+            raise Back()
+        raw_maps = ask('端口映射（逗号分隔，例如 20001:30001,20002:30002）', '')
+        maps = [x.strip() for x in raw_maps.split(',') if x.strip()]
+        if not maps:
+            raise Back()
+        cmd = ['mptcp', 'apply', '--target', target_ip]
+        for item in maps:
+            cmd += ['--map', item]
+        run(ctx, cmd)
+
+    def do_disable():
+        if ask('确认停用本机 MPTCP 转发并清理 nftables 规则？y/N', 'N').lower() != 'y':
+            print('已取消。')
+            return
+        run(ctx, ['mptcp', 'disable'])
+
+    submenu(ctx, 'MPTCP 内核转发', [
+        ('1', '查看本机 MPTCP 转发状态与计数', lambda: run(ctx, ['mptcp', 'status'])),
+        ('2', '启用/更新本机 MPTCP 转发与 IP-Options 防护', do_apply),
+        ('3', '停用并清理本机 MPTCP 转发（退机/改用途前执行）', do_disable),
+    ])
 
 
 def menu(ctx):
