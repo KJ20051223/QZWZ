@@ -30,18 +30,19 @@ def validate(raw=None):
     cfg = dict(DEFAULT_QOS)
     if raw:
         cfg.update(raw)
-    for key in ('normal_mbps', 'step1_mbps', 'step2_mbps', 'peak_normal_mbps', 'peak_step1_mbps',
-                'peak_step2_mbps', 'cake_rtt_ms', 'udp_limit_mbps', 'udp_burst_kbytes',
-                'conn_limit', 'syn_rate', 'syn_burst', 'step1_min_hold_sec', 'step2_min_hold_sec',
+    for key in ('normal_mbps', 'step1_mbps', 'step2_mbps', 'step3_mbps',
+                'peak_normal_mbps', 'peak_step1_mbps', 'peak_step2_mbps', 'peak_step3_mbps',
+                'cake_rtt_ms', 'udp_limit_mbps', 'udp_burst_kbytes',
+                'conn_limit', 'syn_rate', 'syn_burst', 'step1_min_hold_sec', 'step2_min_hold_sec', 'step3_min_hold_sec',
                 'retrans_window_sec', 'retrans_min_outsegs', 'retrans_trigger_hold_sec',
                 'conn_soft_max', 'conn_target', 'conn_idle_sec', 'conn_check_interval_sec'):
         value = cfg.get(key)
         if type(value) is not int or value <= 0:
             raise Error('防限速参数 {} 须为正整数'.format(key))
-    if not (cfg['step2_mbps'] <= cfg['step1_mbps'] <= cfg['normal_mbps'] <= 10000):
-        raise Error('非高峰三档须满足 step2 ≤ step1 ≤ normal ≤ 10000 Mbps')
-    if not (cfg['peak_step2_mbps'] <= cfg['peak_step1_mbps'] <= cfg['peak_normal_mbps'] <= 10000):
-        raise Error('晚高峰三档须满足 peak_step2 ≤ peak_step1 ≤ peak_normal ≤ 10000 Mbps')
+    if not (cfg['step3_mbps'] <= cfg['step2_mbps'] <= cfg['step1_mbps'] <= cfg['normal_mbps'] <= 10000):
+        raise Error('非高峰四档须满足 step3 ≤ step2 ≤ step1 ≤ normal ≤ 10000 Mbps')
+    if not (cfg['peak_step3_mbps'] <= cfg['peak_step2_mbps'] <= cfg['peak_step1_mbps'] <= cfg['peak_normal_mbps'] <= 10000):
+        raise Error('晚高峰四档须满足 peak_step3 ≤ peak_step2 ≤ peak_step1 ≤ peak_normal ≤ 10000 Mbps')
     for key in ('peak_start', 'peak_end'):
         if not isinstance(cfg.get(key), str) or not HHMM_RE.match(cfg[key]):
             raise Error('晚高峰时间 {} 须为 HH:MM 格式'.format(key))
@@ -80,8 +81,8 @@ def _live_tune_realm(ctx):
     return {'tuned': True, 'pid': pid, 'nofile': 1048576, 'nice': -10}
 
 
-def apply(ctx, overrides=None, enable_shield=True, enable_sysctl=True, enable_realm_tuning=True, dry_run=False):
-    cfg = load_settings(ctx)
+def apply(ctx, overrides=None, enable_shield=True, enable_sysctl=True, enable_realm_tuning=True, dry_run=False, reset_defaults=False):
+    cfg = validate(DEFAULT_QOS) if reset_defaults else load_settings(ctx)
     if overrides:
         cfg = validate(dict(cfg, **{k: v for k, v in overrides.items() if v is not None}))
     plan_files = [

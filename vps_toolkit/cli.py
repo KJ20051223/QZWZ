@@ -149,8 +149,9 @@ def parser(human=False):
     qos_sub.add_parser('status')
     qos_sub.add_parser('disable')
     qa = qos_sub.add_parser('apply')
-    for flag in ('normal-mbps', 'step1-mbps', 'step2-mbps', 'peak-normal-mbps', 'peak-step1-mbps',
-                 'peak-step2-mbps', 'cake-rtt-ms', 'udp-limit-mbps', 'conn-limit', 'syn-rate',
+    for flag in ('normal-mbps', 'step1-mbps', 'step2-mbps', 'step3-mbps',
+                 'peak-normal-mbps', 'peak-step1-mbps', 'peak-step2-mbps', 'peak-step3-mbps',
+                 'cake-rtt-ms', 'udp-limit-mbps', 'conn-limit', 'syn-rate',
                  'conn-soft-max', 'conn-target', 'conn-idle-sec'):
         qa.add_argument('--' + flag, type=int)
     qa.add_argument('--peak-start')
@@ -158,6 +159,7 @@ def parser(human=False):
     qa.add_argument('--no-peak', action='store_true')
     qa.add_argument('--no-retrans', action='store_true')
     qa.add_argument('--no-conn-guard', action='store_true')
+    qa.add_argument('--reset-defaults', action='store_true')
     qa.add_argument('--no-shield', action='store_true')
     qa.add_argument('--no-sysctl', action='store_true')
     qa.add_argument('--no-realm-tuning', action='store_true')
@@ -165,8 +167,9 @@ def parser(human=False):
     qs = sub.add_parser('quickstart', help='一键配置：防限速套件 + 微信官方安装包限速补流')
     for flag in ('mbps', 'daily-gb', 'monthly-gb'):
         qs.add_argument('--' + flag, type=float)
-    for flag in ('max-concurrency', 'normal-mbps', 'step1-mbps', 'step2-mbps',
-                 'peak-normal-mbps', 'peak-step1-mbps', 'peak-step2-mbps', 'udp-limit-mbps', 'conn-limit',
+    for flag in ('max-concurrency', 'normal-mbps', 'step1-mbps', 'step2-mbps', 'step3-mbps',
+                 'peak-normal-mbps', 'peak-step1-mbps', 'peak-step2-mbps', 'peak-step3-mbps',
+                 'udp-limit-mbps', 'conn-limit',
                  'conn-soft-max', 'conn-target', 'conn-idle-sec'):
         qs.add_argument('--' + flag, type=int)
     qs.add_argument('--no-conn-guard', action='store_true')
@@ -429,8 +432,9 @@ def dispatch(ctx, args):
             return qos_mod.disable(ctx)
         overrides = {
             key: getattr(args, key, None)
-            for key in ('normal_mbps', 'step1_mbps', 'step2_mbps', 'peak_normal_mbps', 'peak_step1_mbps',
-                        'peak_step2_mbps', 'cake_rtt_ms', 'udp_limit_mbps', 'conn_limit', 'syn_rate',
+            for key in ('normal_mbps', 'step1_mbps', 'step2_mbps', 'step3_mbps',
+                        'peak_normal_mbps', 'peak_step1_mbps', 'peak_step2_mbps', 'peak_step3_mbps',
+                        'cake_rtt_ms', 'udp_limit_mbps', 'conn_limit', 'syn_rate',
                         'conn_soft_max', 'conn_target', 'conn_idle_sec',
                         'peak_start', 'peak_end')
             if getattr(args, key, None) is not None
@@ -445,7 +449,8 @@ def dispatch(ctx, args):
                              enable_shield=not getattr(args, 'no_shield', False),
                              enable_sysctl=not getattr(args, 'no_sysctl', False),
                              enable_realm_tuning=not getattr(args, 'no_realm_tuning', False),
-                             dry_run=getattr(args, 'dry_run', False))
+                             dry_run=getattr(args, 'dry_run', False),
+                             reset_defaults=getattr(args, 'reset_defaults', False))
     if args.module == 'quickstart':
         from . import quickstart as qs_mod
         opts = {k: getattr(args, k, None) for k in vars(args)

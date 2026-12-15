@@ -309,11 +309,11 @@ def render_qos(value):
         return
     cfg = value.get('settings', {})
     section('防限速配置')
-    peak_txt = '晚高峰({}-{}) {}/{}/{}M'.format(
+    peak_txt = '晚高峰({}-{}) {}/{}/{}/{}M'.format(
         cfg.get('peak_start'), cfg.get('peak_end'),
-        cfg.get('peak_normal_mbps'), cfg.get('peak_step1_mbps'), cfg.get('peak_step2_mbps')) if cfg.get('peak_enabled') else '晚高峰关闭'
-    row('阶梯限速', '非高峰 {}/{}/{}M · {} · rtt {}ms'.format(
-        cfg.get('normal_mbps'), cfg.get('step1_mbps'), cfg.get('step2_mbps'), peak_txt, cfg.get('cake_rtt_ms', 50)))
+        cfg.get('peak_normal_mbps'), cfg.get('peak_step1_mbps'), cfg.get('peak_step2_mbps'), cfg.get('peak_step3_mbps', 25)) if cfg.get('peak_enabled') else '晚高峰关闭'
+    row('阶梯限速', '非高峰 {}/{}/{}/{}M · {} · rtt {}ms'.format(
+        cfg.get('normal_mbps'), cfg.get('step1_mbps'), cfg.get('step2_mbps'), cfg.get('step3_mbps', 32), peak_txt, cfg.get('cake_rtt_ms', 50)))
     row('防护阈值', 'UDP {}M · 单IP {} 硬上限 · 重传自保 {}%'.format(
         cfg.get('udp_limit_mbps'), cfg.get('conn_limit'), cfg.get('retrans_trigger_pct')))
     conn_txt = '开启（TCP > {} 时清理空闲 ≥{}s 至 {}）'.format(
@@ -325,9 +325,10 @@ def render_qos(value):
         row('服务状态', ' | '.join('{}:{}'.format(k.replace('.service', ''), v) for k, v in value['services'].items()))
     live = value.get('live_guard')
     if isinstance(live, dict):
-        row('当前实时', '{}/{} ({}M) · 60s 出站 {}M / 入站 {}M · 30s 重传 {}% · TCP {} (已清理 {})'.format(
+        row('当前实时', '{}/{} ({}M) · 出站 60s {}M / 5m {}M / 10m {}M · 入站 60s {}M · 重传 {}% · TCP {} (已清理 {})'.format(
             live.get('profile'), live.get('tier'), live.get('egress_cap_mbps'),
-            live.get('tx_60s_mbps'), live.get('rx_60s_mbps'), live.get('retrans_30s_pct'),
+            live.get('tx_60s_mbps'), live.get('tx_5m_mbps', '-'), live.get('tx_10m_mbps', '-'),
+            live.get('rx_60s_mbps'), live.get('retrans_30s_pct'),
             live.get('tcp_established', '-'), live.get('conn_trimmed_total', 0)))
 
 

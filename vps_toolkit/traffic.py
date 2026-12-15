@@ -363,6 +363,7 @@ def download(ctx, size=None, mbps=None, url=None, max_runtime=None, expected_sha
         failed_sources = set()
         preflight_done = set()
         retries = 0
+        last_rate = item['mbps']
         started = time.monotonic()
         if at is None:
             next_day = current.replace(hour=0, minute=0, second=0, microsecond=0) + dt.timedelta(days=1)
@@ -405,6 +406,7 @@ def download(ctx, size=None, mbps=None, url=None, max_runtime=None, expected_sha
                     pacer.prepare_batch()
                     live_settings = pacer.settings()
                     rate = live_settings['rate']
+                    last_rate = rate
                     connections = 1 if hasher else pacer.effective_concurrency(live_settings)
                     piece = min(amount - offset, budget, batch_bytes(rate, connections, item['batch_seconds']))
                     before = data['download']['bytes']
@@ -458,6 +460,14 @@ def download(ctx, size=None, mbps=None, url=None, max_runtime=None, expected_sha
             flags = read_json(task_directory(ctx) / 'control.json', {})
             job['status'] = ('paused' if configuration(ctx)['traffic']['paused'] or flags.get('pause') else
                              'stopped' if flags.get('stop') == identifier else 'interrupted')
+            if job['status'] == 'interrupted':
+                elapsed_run = max(0.001, time.monotonic() - started)
+                if pacer.schedule_cooldown(
+                    directory, actual_bytes=max(0, offset), elapsed=elapsed_run,
+                    target_mbps=last_rate, failed=True,
+                ) == 'congestion':
+                    job['status'] = 'cooldown'
+                    job['cooldown_detail'] = pacer.last_cooldown_detail
         except BaseException:
             job['status'] = 'failed'
             raise

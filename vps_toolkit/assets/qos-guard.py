@@ -25,18 +25,21 @@ LIMIT_SCRIPT = '/usr/local/bin/limit-200mbps.sh'
 BJ_TZ = dt.timezone(dt.timedelta(hours=8))
 
 DEFAULTS = {
-    'normal_mbps': 150, 'step1_mbps': 100, 'step2_mbps': 80,
+    'normal_mbps': 150, 'step1_mbps': 85, 'step2_mbps': 50, 'step3_mbps': 32,
     'peak_enabled': True, 'peak_start': '19:30', 'peak_end': '23:30',
-    'peak_normal_mbps': 120, 'peak_step1_mbps': 85, 'peak_step2_mbps': 65,
+    'peak_normal_mbps': 110, 'peak_step1_mbps': 65, 'peak_step2_mbps': 40, 'peak_step3_mbps': 25,
     'sample_interval_sec': 1.0,
-    'step1_trigger_45s_mbps': 95.0, 'peak_step1_trigger_45s_mbps': 80.0,
-    'step1_fast_15s_mbps': 130.0, 'peak_step1_fast_15s_mbps': 105.0,
-    'step1_fast_45s_mbps': 80.0, 'peak_step1_fast_45s_mbps': 68.0,
-    'step2_trigger_60s_mbps': 82.0, 'peak_step2_trigger_60s_mbps': 70.0,
-    'step2_min_hold_sec': 120, 'step1_min_hold_sec': 90,
-    'step2_to_step1_60s_mbps': 55.0, 'peak_step2_to_step1_60s_mbps': 45.0,
-    'step1_to_normal_60s_mbps': 60.0, 'peak_step1_to_normal_60s_mbps': 50.0,
-    'step1_to_normal_15s_mbps': 70.0, 'peak_step1_to_normal_15s_mbps': 60.0,
+    'step1_trigger_45s_mbps': 65.0, 'peak_step1_trigger_45s_mbps': 50.0,
+    'step1_fast_15s_mbps': 110.0, 'peak_step1_fast_15s_mbps': 85.0,
+    'step1_fast_45s_mbps': 55.0, 'peak_step1_fast_45s_mbps': 42.0,
+    'step2_trigger_60s_mbps': 60.0, 'peak_step2_trigger_60s_mbps': 48.0,
+    'step2_trigger_5m_mbps': 50.0, 'peak_step2_trigger_5m_mbps': 38.0,
+    'step3_trigger_10m_mbps': 42.0, 'peak_step3_trigger_10m_mbps': 32.0,
+    'step3_min_hold_sec': 180, 'step2_min_hold_sec': 120, 'step1_min_hold_sec': 90,
+    'step3_to_step2_5m_mbps': 28.0, 'peak_step3_to_step2_5m_mbps': 22.0,
+    'step2_to_step1_60s_mbps': 38.0, 'peak_step2_to_step1_60s_mbps': 30.0,
+    'step1_to_normal_60s_mbps': 45.0, 'peak_step1_to_normal_60s_mbps': 35.0,
+    'step1_to_normal_15s_mbps': 55.0, 'peak_step1_to_normal_15s_mbps': 42.0,
     'retrans_enabled': True, 'retrans_window_sec': 30,
     'retrans_min_tx_15s_mbps': 8.0, 'retrans_min_outsegs': 500,
     'retrans_trigger_pct': 8.0, 'retrans_trigger_hold_sec': 15,
@@ -239,15 +242,57 @@ def profile_params(cfg, peak):
             'normal': int(cfg[p + 'normal_mbps']),
             'step1': int(cfg[p + 'step1_mbps']),
             'step2': int(cfg[p + 'step2_mbps']),
+            'step3': int(cfg.get(p + 'step3_mbps', DEFAULTS[p + 'step3_mbps'])),
         },
         's1_45': float(cfg[p + 'step1_trigger_45s_mbps']),
         's1_f15': float(cfg[p + 'step1_fast_15s_mbps']),
         's1_f45': float(cfg[p + 'step1_fast_45s_mbps']),
         's2_60': float(cfg[p + 'step2_trigger_60s_mbps']),
+        's2_5m': float(cfg.get(p + 'step2_trigger_5m_mbps', DEFAULTS[p + 'step2_trigger_5m_mbps'])),
+        's3_10m': float(cfg.get(p + 'step3_trigger_10m_mbps', DEFAULTS[p + 'step3_trigger_10m_mbps'])),
+        's3_to_s2_5m': float(cfg.get(p + 'step3_to_step2_5m_mbps', DEFAULTS[p + 'step3_to_step2_5m_mbps'])),
         's2_to_s1': float(cfg[p + 'step2_to_step1_60s_mbps']),
         's1_to_n60': float(cfg[p + 'step1_to_normal_60s_mbps']),
         's1_to_n15': float(cfg[p + 'step1_to_normal_15s_mbps']),
     }
+
+
+def decide_tier(tier, hold, n_samples, tx_15, tx_45, tx_60, tx_5m, tx_10m, pp, cfg, retrans_triggered, retrans_alert, retrans_pct):
+    if retrans_triggered:
+        if tier == 'normal':
+            return 'step1', 'retrans {:.2f}%'.format(retrans_pct)
+        if tier == 'step1' and hold >= 45:
+            return 'step2', 'persistent retrans {:.2f}%'.format(retrans_pct)
+        if tier == 'step2' and hold >= 45:
+            return 'step3', 'sustained retrans {:.2f}%'.format(retrans_pct)
+    if tier == 'normal':
+        if tx_10m >= pp['s3_10m']:
+            return 'step3', '10m bucket={:.1f}M'.format(tx_10m)
+        if tx_5m >= pp['s2_5m']:
+            return 'step2', '5m bucket={:.1f}M'.format(tx_5m)
+        if n_samples >= 45 and tx_45 >= pp['s1_45']:
+            return 'step1', '45s tx={:.1f}M'.format(tx_45)
+        if n_samples >= 15 and tx_15 >= pp['s1_f15'] and tx_45 >= pp['s1_f45']:
+            return 'step1', 'burst 15s={:.1f}M 45s={:.1f}M'.format(tx_15, tx_45)
+    elif tier == 'step1':
+        if tx_10m >= pp['s3_10m']:
+            return 'step3', '10m bucket={:.1f}M'.format(tx_10m)
+        if tx_5m >= pp['s2_5m']:
+            return 'step2', '5m bucket={:.1f}M'.format(tx_5m)
+        if hold >= 60 and tx_60 >= pp['s2_60']:
+            return 'step2', '60s tx={:.1f}M'.format(tx_60)
+        if not retrans_alert and hold >= cfg['step1_min_hold_sec'] and tx_60 <= pp['s1_to_n60'] and tx_15 <= pp['s1_to_n15'] and tx_5m < pp['s2_5m'] * 0.8:
+            return 'normal', 'cooled 60s={:.1f}M'.format(tx_60)
+    elif tier == 'step2':
+        if tx_10m >= pp['s3_10m']:
+            return 'step3', '10m bucket={:.1f}M'.format(tx_10m)
+        if not retrans_alert and hold >= cfg['step2_min_hold_sec'] and tx_60 <= pp['s2_to_s1'] and tx_5m <= pp['s2_5m'] * 0.8:
+            return 'step1', 'cooled 60s={:.1f}M 5m={:.1f}M'.format(tx_60, tx_5m)
+    elif tier == 'step3':
+        s3_hold = int(cfg.get('step3_min_hold_sec', DEFAULTS['step3_min_hold_sec']))
+        if not retrans_alert and hold >= s3_hold and tx_5m <= pp['s3_to_s2_5m'] and tx_60 <= pp['s2_to_s1']:
+            return 'step2', 'cooled 5m={:.1f}M 10m={:.1f}M'.format(tx_5m, tx_10m)
+    return tier, ''
 
 
 def main():
@@ -274,7 +319,7 @@ def main():
     log('Started qos-guard on {} | profile={} | active_cap={}M'.format(
         iface, 'peak' if peak else 'offpeak', current_cap))
 
-    tx_hist = collections.deque(maxlen=60)
+    tx_hist = collections.deque(maxlen=600)
     rx_hist = collections.deque(maxlen=60)
     rw = max(10, int(cfg.get('retrans_window_sec', 30)))
     out_hist = collections.deque(maxlen=rw)
@@ -305,6 +350,8 @@ def main():
         out_hist.append(d_out)
         ret_hist.append(d_ret)
         tx_15, tx_45, tx_60, rx_60 = avg_last(tx_hist, 15), avg_last(tx_hist, 45), avg_last(tx_hist, 60), avg_last(rx_hist, 60)
+        tx_5m = sum(list(tx_hist)[-300:]) / 300.0
+        tx_10m = sum(tx_hist) / 600.0
         win_out, win_ret = sum(out_hist), sum(ret_hist)
         retrans_pct = (win_ret * 100.0 / win_out) if win_out > 0 else 0.0
 
@@ -333,25 +380,11 @@ def main():
                     retrans_alert = False
                     log('RETRANS CLEARED: 30s retrans={:.2f}%'.format(retrans_pct))
 
-        hold, n_samples, new_tier, reason = now - tier_since, len(tx_hist), tier, ''
-        if retrans_triggered:
-            if tier == 'normal':
-                new_tier, reason = 'step1', 'retrans {:.2f}%'.format(retrans_pct)
-            elif tier == 'step1' and hold >= 45:
-                new_tier, reason = 'step2', 'persistent retrans {:.2f}%'.format(retrans_pct)
-        elif tier == 'normal':
-            if n_samples >= 45 and tx_45 >= pp['s1_45']:
-                new_tier, reason = 'step1', '45s tx={:.1f}M'.format(tx_45)
-            elif n_samples >= 15 and tx_15 >= pp['s1_f15'] and tx_45 >= pp['s1_f45']:
-                new_tier, reason = 'step1', 'burst 15s={:.1f}M 45s={:.1f}M'.format(tx_15, tx_45)
-        elif tier == 'step1':
-            if hold >= 60 and tx_60 >= pp['s2_60']:
-                new_tier, reason = 'step2', '60s tx={:.1f}M'.format(tx_60)
-            elif not retrans_alert and hold >= cfg['step1_min_hold_sec'] and tx_60 <= pp['s1_to_n60'] and tx_15 <= pp['s1_to_n15']:
-                new_tier, reason = 'normal', 'cooled 60s={:.1f}M'.format(tx_60)
-        elif tier == 'step2':
-            if not retrans_alert and hold >= cfg['step2_min_hold_sec'] and tx_60 <= pp['s2_to_s1']:
-                new_tier, reason = 'step1', 'cooled 60s={:.1f}M'.format(tx_60)
+        hold, n_samples = now - tier_since, len(tx_hist)
+        new_tier, reason = decide_tier(
+            tier, hold, n_samples, tx_15, tx_45, tx_60, tx_5m, tx_10m,
+            pp, cfg, retrans_triggered, retrans_alert, retrans_pct,
+        )
 
         if new_tier != tier:
             target_cap = pp['rates'][new_tier]
@@ -373,6 +406,7 @@ def main():
                 'egress_cap_mbps': current_cap, 'ingress_cap_mbps': int(cfg['normal_mbps']),
                 'tx_1s_mbps': round(tx_mbps, 2), 'tx_15s_mbps': round(tx_15, 2),
                 'tx_45s_mbps': round(tx_45, 2), 'tx_60s_mbps': round(tx_60, 2),
+                'tx_5m_mbps': round(tx_5m, 2), 'tx_10m_mbps': round(tx_10m, 2),
                 'rx_60s_mbps': round(rx_60, 2), 'retrans_30s_pct': round(retrans_pct, 2),
                 'retrans_30s_outsegs': win_out, 'retrans_alert': retrans_alert,
                 'retrans_alerts_total': retrans_alerts_total, 'hold_sec': int(now - tier_since),

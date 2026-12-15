@@ -410,7 +410,7 @@ def run_init_wizard(ctx):
         print('\n当前前置机推荐默认参数：')
         print('  • 微信官方安装包 6 源（腾讯大陆 CDN，流式丢弃不占硬盘）')
         print('  • 比例 1:2.5 · 限速 12.5 Mbps · 日兜底 90 GB · 北京时间 24h 作息曲线')
-        print('  • CAKE 150/100/80 + 晚高峰(19:30-23:30) 120/85/65 + 重传自保 8%')
+        print('  • CAKE 四档 150/85/50/32 + 晚高峰(19:30-23:30) 110/65/40/25 + 5m/10m 信用桶保命 + 重传自保 8%')
         print('  • 无感连接管控：空闲 ≥30s 自动回收，整机 TCP 控在 46 以下（不碰 SSH/活跃流/UDP）')
         print('  • UDP 45 Mbps 防突发 + 单源 IP 200 硬上限 + 快速连接回收 + BBR/ECN\n')
         if ask('直接使用以上默认参数？（输 n 逐项自定义）Y/n', 'Y').lower() != 'n':
@@ -423,11 +423,11 @@ def run_init_wizard(ctx):
                 '--mbps', ask('微信安装包补流限速 Mbps', '12.5'),
                 '--daily-gb', ask('每日补流兜底上限 GB', '90'),
                 '--normal-mbps', ask('非高峰常态突发上限 Mbps', '150'),
-                '--step1-mbps', ask('非高峰一档回落 Mbps', '100'),
-                '--step2-mbps', ask('非高峰二档保护 Mbps', '80'),
-                '--peak-normal-mbps', ask('晚高峰(19:30-23:30) 常态上限 Mbps', '120'),
-                '--peak-step1-mbps', ask('晚高峰一档回落 Mbps', '85'),
-                '--peak-step2-mbps', ask('晚高峰二档保护 Mbps', '65'),
+                '--step1-mbps', ask('非高峰一档回落 Mbps', '85'),
+                '--step2-mbps', ask('非高峰二档保护 Mbps', '50'),
+                '--peak-normal-mbps', ask('晚高峰(19:30-23:30) 常态上限 Mbps', '110'),
+                '--peak-step1-mbps', ask('晚高峰一档回落 Mbps', '65'),
+                '--peak-step2-mbps', ask('晚高峰二档保护 Mbps', '40'),
                 '--udp-limit-mbps', ask('UDP 独立防突发上限 Mbps', '45'),
                 '--conn-limit', ask('单源 IP 并发 TCP 硬上限', '200'),
                 '--conn-soft-max', ask('整机空闲回收触发 TCP 上限', '46'),

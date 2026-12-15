@@ -57,8 +57,8 @@ class QosAndQuickstartTests(unittest.TestCase):
         res = qos.apply(self.ctx)
         self.assertTrue(res['applied'])
         guard_cfg = read_json(self.ctx.path('/etc/qos-guard.json'))
-        self.assertEqual((guard_cfg['normal_mbps'], guard_cfg['step1_mbps'], guard_cfg['step2_mbps']), (150, 100, 80))
-        self.assertEqual((guard_cfg['peak_normal_mbps'], guard_cfg['peak_step1_mbps'], guard_cfg['peak_step2_mbps']), (120, 85, 65))
+        self.assertEqual((guard_cfg['normal_mbps'], guard_cfg['step1_mbps'], guard_cfg['step2_mbps'], guard_cfg['step3_mbps']), (150, 85, 50, 32))
+        self.assertEqual((guard_cfg['peak_normal_mbps'], guard_cfg['peak_step1_mbps'], guard_cfg['peak_step2_mbps'], guard_cfg['peak_step3_mbps']), (110, 65, 40, 25))
         self.assertEqual((guard_cfg['peak_start'], guard_cfg['peak_end']), ('19:30', '23:30'))
         self.assertTrue(guard_cfg['retrans_enabled'])
         nft_text = self.ctx.path('/etc/nftables.d/qos-shield.nft').read_text(encoding='utf-8')
@@ -189,6 +189,67 @@ class QosAndQuickstartTests(unittest.TestCase):
         self.assertEqual(len(killed), 2)
         self.assertIn(':51004', killed[0])
         self.assertIn(':51003', killed[1])
+
+    def test_four_tier_credit_bucket_protects_peak_sustained_load(self):
+        import importlib.util
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location(
+            'qos_guard_asset2',
+            Path(__file__).resolve().parents[1] / 'vps_toolkit' / 'assets' / 'qos-guard.py',
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cfg = dict(mod.DEFAULTS)
+        pp = mod.profile_params(cfg, peak=True)
+        # 70 Mbps peak sustained -> normal -> step1 -> step2 -> step3 (25M)
+        t1, _ = mod.decide_tier('normal', 50, 50, 70, 70, 70, 12, 6, pp, cfg, False, False, 0.2)
+        self.assertEqual(t1, 'step1')
+        t2, _ = mod.decide_tier('step1', 65, 120, 60, 60, 60, 25, 12, pp, cfg, False, False, 0.2)
+        self.assertEqual(t2, 'step2')
+        t3, _ = mod.decide_tier('step2', 120, 400, 40, 40, 40, 39, 33, pp, cfg, False, False, 0.2)
+        self.assertEqual(t3, 'step3')
+        self.assertEqual(pp['rates'][t3], 25)
+        # Cooldown back to step2 only after 5m <= 22M and hold >= 180s
+        t_rec, _ = mod.decide_tier('step3', 190, 600, 10, 10, 10, 18, 20, pp, cfg, False, False, 0.2)
+        self.assertEqual(t_rec, 'step2')
+
+    def test_interrupted_slow_download_counts_toward_congestion_backoff(self):
+        from vps_toolkit.downloader import cooldown_state
+        cfg = read_json(self.ctx.config_path)
+        cfg['traffic'].update(
+            authorized_urls=['https://dldir1v6.qq.com/weixin/Windows/WeChatSetup.exe'],
+            mbps=10.0,
+            congestion_backoff_enabled=True,
+            congestion_speed_ratio=0.6,
+            congestion_slow_batches=2,
+            congestion_cooldown_min_seconds=600.0,
+            congestion_cooldown_max_seconds=600.0,
+            cooldown_min_seconds=0.0,
+            cooldown_max_seconds=0.0,
+            rate_jitter=False,
+        )
+        save_config(self.ctx, cfg)
+        state_dir = self.ctx.path(cfg['traffic']['state_dir'])
+
+        now = [100.0]
+
+        def fake_transfer(net, direction, settings, target, piece, directory, data, path, pacer, **kw):
+            data['download']['bytes'] += 1_000_000
+            now[0] += 48.0
+            raise engine.Stop('timeout')
+
+        import contextlib
+        with patch.object(engine, 'locked', side_effect=lambda *a, **kw: contextlib.nullcontext()), \
+                patch.object(engine, 'deadline', side_effect=lambda *a, **kw: contextlib.nullcontext()), \
+                patch.object(traffic, '_select_authorized_source', return_value=(cfg['traffic']['authorized_urls'][0], {'address': '1.2.3.4', 'country': 'CN'})), \
+                patch.object(engine, 'transfer', side_effect=fake_transfer), \
+                patch.object(traffic.time, 'monotonic', side_effect=lambda: now[0]):
+            r1 = traffic.download(self.ctx, size=40_000_000, ignore_ratio=True, max_runtime=48)
+            self.assertEqual(r1['status'], 'interrupted')
+            self.assertEqual(cooldown_state(state_dir)['consecutive_slow_batches'], 1)
+            r2 = traffic.download(self.ctx, size=40_000_000, ignore_ratio=True, max_runtime=48)
+            self.assertEqual(r2['status'], 'cooldown')
+            self.assertEqual(cooldown_state(state_dir)['reason'], 'congestion')
 
 
 if __name__ == '__main__':
