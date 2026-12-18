@@ -474,29 +474,85 @@ def run_init_wizard(ctx):
 
 
 def mptcp_menu(ctx):
+    from . import mptcp as mp_mod
+
+    def _fmt_maps(cfg):
+        return ','.join('{}:{}'.format(m['listen'], m['remote']) for m in (cfg or {}).get('port_maps', []))
+
     def do_apply():
-        target_ip = ask('下游目标 IPv4 地址（留空取消）', '')
+        cur = mp_mod.load_relay_settings(ctx) or {}
+        target_ip = ask('下游目标 IPv4 地址（留空取消）', cur.get('target_ip', ''))
         if not target_ip:
             raise Back()
-        raw_maps = ask('端口映射（逗号分隔，例如 20001:30001,20002:30002）', '')
+        raw_maps = ask('端口映射（逗号分隔，如 20001:30001,20002:30002）', _fmt_maps(cur))
         maps = [x.strip() for x in raw_maps.split(',') if x.strip()]
         if not maps:
             raise Back()
-        cmd = ['mptcp', 'apply', '--target', target_ip]
+        cmd = ['mptcp', 'apply', '--target', target_ip, '--check']
         for item in maps:
             cmd += ['--map', item]
         run(ctx, cmd)
 
+    def do_add():
+        cur = mp_mod.load_relay_settings(ctx) or {}
+        if cur.get('port_maps'):
+            print('当前已配置：{} → {}\n'.format(cur.get('target_ip'), _fmt_maps(cur)))
+        target_ip = cur.get('target_ip') or ask('首次配置请填下游目标 IPv4（留空取消）', '')
+        if not target_ip:
+            raise Back()
+        raw_maps = ask('要新增或修改的映射（如 20003:30003，可逗号分隔）', '')
+        maps = [x.strip() for x in raw_maps.split(',') if x.strip()]
+        if not maps:
+            raise Back()
+        cmd = ['mptcp', 'add', '--target', target_ip, '--check']
+        for item in maps:
+            cmd += ['--map', item]
+        run(ctx, cmd)
+
+    def do_remove():
+        cur = mp_mod.load_relay_settings(ctx) or {}
+        if not cur.get('port_maps'):
+            print('当前没有已保存的端口映射。')
+            return
+        print('当前映射：{}\n'.format(_fmt_maps(cur)))
+        raw_ports = ask('输入要删除的本地监听端口（可逗号分隔，留空取消）', '')
+        ports = [x.strip() for x in raw_ports.split(',') if x.strip()]
+        if not ports:
+            raise Back()
+        cmd = ['mptcp', 'remove']
+        for p in ports:
+            cmd += ['--port', p]
+        run(ctx, cmd)
+
+    def do_backend():
+        cur = mp_mod.load_backend_settings(ctx) or {}
+        default_relays = ','.join(cur.get('relay_ips') or [])
+        raw = ask('输入所有前置机的公网 IPv4（逗号分隔，留空取消）', default_relays)
+        if not raw.strip():
+            raise Back()
+        run(ctx, ['mptcp', 'backend', 'apply', '--relay', raw.strip()])
+
     def do_disable():
-        if ask('确认停用本机 MPTCP 转发并清理 nftables 规则？y/N', 'N').lower() != 'y':
+        which = ask('停用范围：1=前置转发  2=落地端广播  3=全部（留空取消）', '')
+        if which not in ('1', '2', '3'):
+            raise Back()
+        if ask('确认执行停用并清理对应规则与开机服务？y/N', 'N').lower() != 'y':
             print('已取消。')
             return
-        run(ctx, ['mptcp', 'disable'])
+        if which in ('1', '3'):
+            run(ctx, ['mptcp', 'disable'])
+        if which in ('2', '3'):
+            run(ctx, ['mptcp', 'backend', 'disable'])
 
-    submenu(ctx, 'MPTCP 内核转发', [
-        ('1', '查看本机 MPTCP 转发状态与计数', lambda: run(ctx, ['mptcp', 'status'])),
-        ('2', '启用/更新本机 MPTCP 转发与 IP-Options 防护', do_apply),
-        ('3', '停用并清理本机 MPTCP 转发（退机/改用途前执行）', do_disable),
+    submenu(ctx, 'MPTCP 多路聚合管理', [
+        ('1', '查看本机 MPTCP 状态与流量计数（前置 + 落地）', lambda: run(ctx, ['mptcp', 'status'])),
+        ('2', '前置模式 · 全量配置/更新转发（自动带入当前配置）', do_apply),
+        ('3', '前置模式 · 增量添加/修改单条端口映射', do_add),
+        ('4', '前置模式 · 删除单条端口映射', do_remove),
+        ('5', '前置模式 · 端口冲突检测与下游连通性自检', lambda: run(ctx, ['mptcp', 'check'])),
+        ('6', '落地模式 · 一键配置本机为落地端（signal + 防死锁调优）', do_backend),
+        ('7', '查看三端配套接入指引（前置 / 落地 / 客户端）', lambda: run(ctx, ['mptcp', 'guide'])),
+        ('8', '停用并清理本机 MPTCP（前置转发 / 落地端）', do_disable),
     ])
 
 
@@ -504,7 +560,7 @@ def menu(ctx):
     choices = [
         ('1', '★ 一键初始化全流程（清监控 → 流量伪装+防限速 → 装 Realm 转发脚本）'),
         ('2', '流量伪装与防限速（微信补流 / CAKE / 晚高峰 / UDP / 进度）'),
-        ('3', 'Realm 端口转发（安装转发脚本 / 规则管理 / 服务日志）'),
+        ('3', 'Realm / MPTCP 端口转发（Realm 规则 / MPTCP 多路聚合）'),
         ('4', '云厂商监控清理（检测 / 一键卸载 Agent）'),
         ('5', '系统体检与网络诊断（网卡 / 路由 / SSH / 云平台）'),
         ('6', '工具维护（备份恢复 / 日志 / 更新 / 卸载）'),

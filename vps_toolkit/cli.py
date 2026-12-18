@@ -184,15 +184,39 @@ def parser(human=False):
     qs.add_argument('--no-sysctl', action='store_true')
     qs.add_argument('--no-realm-tuning', action='store_true')
     qs.add_argument('--dry-run', action='store_true')
-    mp = sub.add_parser('mptcp', help='内核 L4 MPTCP/UDP 透传转发与 IP-Options 防护').add_subparsers(dest='action', required=True)
+    mp = sub.add_parser('mptcp', help='内核 L4 MPTCP/UDP 透传转发、落地端广播与自检').add_subparsers(dest='action', required=True)
     mp.add_parser('status')
+    mp.add_parser('guide')
     mpd = mp.add_parser('disable')
     mpd.add_argument('--dry-run', action='store_true')
     mpa = mp.add_parser('apply')
     mpa.add_argument('--target', required=True, help='下游目标 IPv4 地址')
     mpa.add_argument('--map', dest='port_maps', action='append', required=True, help='端口映射 本地:远端[:标签]，可重复')
     mpa.add_argument('--no-cve-shield', action='store_true')
+    mpa.add_argument('--check', action='store_true', help='部署后自动检测下游端口连通性')
     mpa.add_argument('--dry-run', action='store_true')
+    mpadd = mp.add_parser('add')
+    mpadd.add_argument('--map', dest='port_maps', action='append', required=True, help='新增或更新映射 本地:远端[:标签]')
+    mpadd.add_argument('--target', help='可选：同时修改或首次指定下游目标 IPv4')
+    mpadd.add_argument('--no-cve-shield', action='store_true')
+    mpadd.add_argument('--check', action='store_true')
+    mpadd.add_argument('--dry-run', action='store_true')
+    mprm = mp.add_parser('remove')
+    mprm.add_argument('--port', dest='ports', action='append', required=True, help='要删除的本地监听端口，可重复')
+    mprm.add_argument('--dry-run', action='store_true')
+    mpchk = mp.add_parser('check')
+    mpchk.add_argument('--target', help='可选：指定测试目标 IPv4')
+    mpchk.add_argument('--map', dest='port_maps', action='append', help='可选：指定测试映射')
+    mpchk.add_argument('--timeout', type=float, default=2.0)
+    mpb = mp.add_parser('backend', help='MPTCP 落地端（signal 广播与防死锁调优）').add_subparsers(dest='backend_action', required=True)
+    mpb.add_parser('status')
+    mpbd = mpb.add_parser('disable')
+    mpbd.add_argument('--dry-run', action='store_true')
+    mpba = mpb.add_parser('apply')
+    mpba.add_argument('--relay', dest='relays', action='append', required=True, help='前置公网 IPv4（可重复或逗号分隔）')
+    mpba.add_argument('--subflows', type=int, help='允许的子流上限（1-8，默认自动按前置数计算）')
+    mpba.add_argument('--no-stability', action='store_true', help='跳过防单子流死锁 sysctl 调优')
+    mpba.add_argument('--dry-run', action='store_true')
     return p
 
 
@@ -469,11 +493,33 @@ def dispatch(ctx, args):
         from . import mptcp as mp_mod
         if args.action == 'status':
             return mp_mod.status(ctx)
+        if args.action == 'guide':
+            return mp_mod.guide(ctx)
         if args.action == 'disable':
             return mp_mod.disable(ctx, dry_run=getattr(args, 'dry_run', False))
+        if args.action == 'add':
+            shield = False if getattr(args, 'no_cve_shield', False) else None
+            return mp_mod.add_maps(ctx, args.port_maps, target_ip=getattr(args, 'target', None),
+                                   enable_cve_shield=shield, dry_run=getattr(args, 'dry_run', False),
+                                   probe=getattr(args, 'check', False))
+        if args.action == 'remove':
+            return mp_mod.remove_ports(ctx, args.ports, dry_run=getattr(args, 'dry_run', False))
+        if args.action == 'check':
+            return mp_mod.check(ctx, target_ip=getattr(args, 'target', None),
+                                port_maps=getattr(args, 'port_maps', None),
+                                timeout=getattr(args, 'timeout', 2.0))
+        if args.action == 'backend':
+            if args.backend_action == 'status':
+                return mp_mod.backend_status(ctx)
+            if args.backend_action == 'disable':
+                return mp_mod.backend_disable(ctx, dry_run=getattr(args, 'dry_run', False))
+            return mp_mod.backend_apply(ctx, args.relays, enable_stability=not getattr(args, 'no_stability', False),
+                                        subflows=getattr(args, 'subflows', None),
+                                        dry_run=getattr(args, 'dry_run', False))
         return mp_mod.apply(ctx, args.target, port_maps=args.port_maps,
                             enable_cve_shield=not getattr(args, 'no_cve_shield', False),
-                            dry_run=getattr(args, 'dry_run', False))
+                            dry_run=getattr(args, 'dry_run', False),
+                            probe=getattr(args, 'check', False))
     if args.module == 'wizard':
         return wizard(ctx)
     return menu(ctx)

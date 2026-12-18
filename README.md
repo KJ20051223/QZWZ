@@ -1,4 +1,4 @@
-# 流量伪装 (v3.5.0)
+# 流量伪装 (v3.6.0)
 
 Linux 轻量应用服务器（阿里云 / 腾讯云等前置入口机）自用命令行工具箱，安装后直接输入 **`sudo wz`** 即可使用，把装机后常做的三件事串成一个流程：
 
@@ -42,7 +42,7 @@ sudo sh ./install.sh --offline --no-wizard
 ```text
 1. ★ 一键初始化全流程（清监控 → 流量伪装+防限速 → 装 Realm 转发脚本）
 2. 流量伪装与防限速（微信补流 / CAKE / 晚高峰 / UDP / 进度）
-3. Realm 端口转发（安装转发脚本 / 规则管理 / 服务日志）
+3. Realm / MPTCP 端口转发（Realm 规则 / MPTCP 多路聚合）
 4. 云厂商监控清理（检测 / 一键卸载 Agent）
 5. 系统体检与网络诊断（网卡 / 路由 / SSH / 云平台）
 6. 工具维护（备份恢复 / 日志 / 更新 / 卸载）
@@ -92,6 +92,19 @@ sudo wz --human traffic ratio-seed --upload-gb 50 --download-gb 120
 # 安装 Realm 转发脚本（xwPF） / 规则管理
 sudo wz --human pf repair
 sudo wz --human pf rule list
+
+# MPTCP 内核 L4 转发（前置模式：全量配置 / 单条增删 / 冲突与连通性自检 / 三端指引）
+sudo wz --human mptcp apply --target 203.0.113.10 --map 20001:30001 --check
+sudo wz --human mptcp add --map 20002:30002
+sudo wz --human mptcp remove --port 20002
+sudo wz --human mptcp check
+sudo wz --human mptcp status
+sudo wz --human mptcp guide
+
+# MPTCP 落地端模式（一键广播所有前置公网 IP + 防单子流死锁 sysctl 调优）
+sudo wz --human mptcp backend apply --relay 198.51.100.11 --relay 198.51.100.12
+sudo wz --human mptcp backend status
+sudo wz --human mptcp backend disable
 
 # 检测并预览卸载云厂商监控
 sudo wz --human agent audit

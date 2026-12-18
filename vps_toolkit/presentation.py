@@ -345,9 +345,46 @@ def render_quickstart(value):
         row('配置备份', value['backup'].get('archive'))
 
 
+def _render_mptcp_backend_block(b):
+    section('MPTCP 落地端（signal 广播 & 防死锁）')
+    row('运行状态', '已启用' if b.get('active') else '未启用')
+    row('开机服务', '{} · 内核 MPTCP {}'.format(
+        b.get('service'), '开启' if b.get('mptcp_enabled') else ('关闭' if b.get('mptcp_enabled') is False else '未检测')))
+    row('防死锁调优', '已配置 (99-mptcp-backend.conf)' if b.get('stability_configured') else '未配置')
+    if b.get('limits'):
+        row('内核限制', b['limits'])
+    for ep in b.get('endpoints') or []:
+        row('广播端点', ep)
+    saved = b.get('settings') or {}
+    if not b.get('endpoints') and saved.get('relay_ips'):
+        row('已保存前置', ', '.join(saved['relay_ips']))
+
+
 def render_mptcp(value):
+    action = value.get('action')
+    if action == 'guide':
+        section('MPTCP 三端配套接入指引')
+        for step in value.get('steps') or []:
+            row(step['role'], step['cmd'])
+            if step.get('note'):
+                row('  说明', step['note'])
+        return
+    if action in ('backend_status', 'backend_apply', 'backend_disable'):
+        if action == 'backend_disable':
+            section('MPTCP 落地端')
+            row('状态', value.get('note') or '已停用本机 MPTCP 落地端')
+            return
+        if value.get('dry_run'):
+            section('MPTCP 落地端（预览模式）')
+            st = value.get('settings') or {}
+            row('前置 IP 列表', ', '.join(st.get('relay_ips') or []))
+            row('子流上限', st.get('subflows'))
+            row('防死锁调优', '开启' if st.get('enable_stability') else '跳过')
+            return
+        _render_mptcp_backend_block(value)
+        return
     section('内核 L4 MPTCP / UDP 转发')
-    if value.get('action') == 'disable':
+    if action == 'disable':
         row('状态', value.get('note') or '已停用本机 MPTCP 转发')
         return
     if value.get('dry_run'):
@@ -355,14 +392,24 @@ def render_mptcp(value):
         row('下游目标', value.get('settings', {}).get('target_ip'))
         for m in value.get('settings', {}).get('port_maps', []):
             row('端口映射', '{} → {} ({})'.format(m['listen'], m['remote'], m.get('label', '')))
-        return
-    row('运行状态', '已启用' if value.get('active') else '未启用')
-    row('开机服务', '{} · IP 转发 {}'.format(value.get('service'), '开启' if value.get('ip_forward') else '关闭'))
-    cve = value.get('cve_shield')
-    row('IP-Options 防护', '已启用（已拦截 {} 包）'.format(cve['packets']) if isinstance(cve, dict) else '未加载')
-    for r in value.get('rules') or []:
-        row('{} :{}'.format(r['proto'].upper(), r['listen']),
-            '→ {}  ({} 包 / {})'.format(r['remote'], r['packets'], size(r['bytes'])))
+    elif action != 'check':
+        row('运行状态', '已启用' if value.get('active') else '未启用')
+        row('开机服务', '{} · IP 转发 {}'.format(value.get('service'), '开启' if value.get('ip_forward') else '关闭'))
+        cve = value.get('cve_shield')
+        row('IP-Options 防护', '已启用（已拦截 {} 包）'.format(cve['packets']) if isinstance(cve, dict) else '未加载')
+        for r in value.get('rules') or []:
+            row('{} :{}'.format(r['proto'].upper(), r['listen']),
+                '→ {}  ({} 包 / {})'.format(r['remote'], r['packets'], size(r['bytes'])))
+    for c in value.get('conflicts') or []:
+        row('⚠️ 端口冲突', '{} :{} 已被本机进程 {} 监听（L4 DNAT 会优先接管流量）'.format(
+            c['proto'].upper(), c['port'], c['process']))
+    if action == 'check' and not value.get('conflicts'):
+        row('端口冲突检查', '未发现本机监听冲突')
+    for p in value.get('probes') or []:
+        detail = '可达 ({} ms)'.format(p['rtt_ms']) if p.get('reachable') else '不可达 ({})'.format(p.get('error', 'timeout'))
+        row('连通性 :{}'.format(p['listen']), '→ {} · {}'.format(p['remote'], detail))
+    if isinstance(value.get('backend'), dict) and (value['backend'].get('active') or value['backend'].get('settings')):
+        _render_mptcp_backend_block(value['backend'])
 
 
 def render(value, args=None):
